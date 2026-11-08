@@ -1,0 +1,318 @@
+import SwiftUI
+
+// Draft struct for safe editing
+struct ConnectionDraft {
+    var name: String
+    var description: String
+    var icon: String
+    var panel: String
+    var favorite: Bool
+    var hostname: String
+    var port: String
+    var protocol_: MRNGProtocol
+    var username: String
+    var domain: String
+    var password: String
+    // RDP
+    var colors: RDPColors
+    var resolution: RDPResolution
+    var rdpAuthLevel: String
+    var connectToConsole: Bool
+    var useCredSsp: Bool
+    var displayWallpaper: Bool
+    var displayThemes: Bool
+    var enableFontSmoothing: Bool
+    var enableDesktopComposition: Bool
+    var redirectClipboard: Bool
+    var redirectDiskDrives: Bool
+    var redirectPrinters: Bool
+    var redirectPorts: Bool
+    var redirectSmartCards: Bool
+    var redirectSound: RedirectSound
+    var startProgram: String
+    // Gateway
+    var rdGatewayUsage: RDGatewayUsage
+    var rdGatewayHostname: String
+    var rdGatewayUsername: String
+    var rdGatewayPassword: String
+    var rdGatewayDomain: String
+    // VNC
+    var vncAuthMode: String
+    var vncViewOnly: Bool
+    // SSH
+    var sshOptions: String
+    // Misc
+    var macAddress: String
+    var userField: String
+
+    init(from node: ConnectionNode) {
+        name = node.name
+        description = node.description
+        icon = node.icon
+        panel = node.panel
+        favorite = node.favorite
+        hostname = node.hostname
+        port = String(node.port)
+        protocol_ = node.protocol_
+        username = node.username
+        domain = node.domain
+        password = node.password
+        colors = node.colors
+        resolution = node.resolution
+        rdpAuthLevel = node.rdpAuthenticationLevel
+        connectToConsole = node.connectToConsole
+        useCredSsp = node.useCredSsp
+        displayWallpaper = node.displayWallpaper
+        displayThemes = node.displayThemes
+        enableFontSmoothing = node.enableFontSmoothing
+        enableDesktopComposition = node.enableDesktopComposition
+        redirectClipboard = node.redirectClipboard
+        redirectDiskDrives = node.redirectDiskDrives
+        redirectPrinters = node.redirectPrinters
+        redirectPorts = node.redirectPorts
+        redirectSmartCards = node.redirectSmartCards
+        redirectSound = node.redirectSound
+        startProgram = node.startProgram
+        rdGatewayUsage = node.rdGatewayUsageMethod
+        rdGatewayHostname = node.rdGatewayHostname
+        rdGatewayUsername = node.rdGatewayUsername
+        rdGatewayPassword = node.rdGatewayPassword
+        rdGatewayDomain = node.rdGatewayDomain
+        vncAuthMode = node.vncAuthMode
+        vncViewOnly = node.vncViewOnly
+        sshOptions = node.sshOptions
+        macAddress = node.macAddress
+        userField = node.userField
+    }
+
+    func apply(to node: ConnectionNode) {
+        node.name = name
+        node.description = description
+        node.icon = icon
+        node.panel = panel
+        node.favorite = favorite
+        node.hostname = hostname
+        node.port = Int(port) ?? protocol_.defaultPort
+        node.protocol_ = protocol_
+        node.username = username
+        node.domain = domain
+        node.password = password
+        node.colors = colors
+        node.resolution = resolution
+        node.rdpAuthenticationLevel = rdpAuthLevel
+        node.connectToConsole = connectToConsole
+        node.useCredSsp = useCredSsp
+        node.displayWallpaper = displayWallpaper
+        node.displayThemes = displayThemes
+        node.enableFontSmoothing = enableFontSmoothing
+        node.enableDesktopComposition = enableDesktopComposition
+        node.redirectClipboard = redirectClipboard
+        node.redirectDiskDrives = redirectDiskDrives
+        node.redirectPrinters = redirectPrinters
+        node.redirectPorts = redirectPorts
+        node.redirectSmartCards = redirectSmartCards
+        node.redirectSound = redirectSound
+        node.startProgram = startProgram
+        node.rdGatewayUsageMethod = rdGatewayUsage
+        node.rdGatewayHostname = rdGatewayHostname
+        node.rdGatewayUsername = rdGatewayUsername
+        node.rdGatewayPassword = rdGatewayPassword
+        node.rdGatewayDomain = rdGatewayDomain
+        node.vncAuthMode = vncAuthMode
+        node.vncViewOnly = vncViewOnly
+        node.sshOptions = sshOptions
+        node.macAddress = macAddress
+        node.userField = userField
+    }
+}
+
+struct ConnectionEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var state: AppState
+
+    let node: ConnectionNode
+    @State private var draft: ConnectionDraft
+    @State private var showPassword = false
+
+    init(node: ConnectionNode) {
+        self.node = node
+        _draft = State(initialValue: ConnectionDraft(from: node))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                generalSection
+                connectionSection
+                credentialsSection
+                if draft.protocol_ == .RDP {
+                    rdpSection
+                    rdpRedirectSection
+                    rdpGatewaySection
+                }
+                if draft.protocol_ == .VNC || draft.protocol_ == .ARD {
+                    vncSection
+                }
+                if draft.protocol_ == .SSH1 || draft.protocol_ == .SSH2 {
+                    sshSection
+                }
+                advancedSection
+            }
+            .formStyle(.grouped)
+            .navigationTitle(node.name.isEmpty ? "New Connection" : node.name)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .keyboardShortcut(.return)
+                }
+            }
+        }
+        .frame(minWidth: 520, minHeight: 600)
+    }
+
+    // MARK: - Form sections
+
+    private var generalSection: some View {
+        Section("General") {
+            TextField("Name", text: $draft.name)
+            TextField("Description", text: $draft.description)
+            Toggle("Favorite", isOn: $draft.favorite)
+            TextField("Panel", text: $draft.panel)
+        }
+    }
+
+    private var connectionSection: some View {
+        Section("Connection") {
+            Picker("Protocol", selection: $draft.protocol_) {
+                ForEach(MRNGProtocol.allCases) { proto in
+                    Text(proto.rawValue).tag(proto)
+                }
+            }
+            .onChange(of: draft.protocol_) { newProto in
+                draft.port = String(newProto.defaultPort)
+            }
+            TextField("Hostname", text: $draft.hostname)
+            TextField("Port", text: $draft.port)
+        }
+    }
+
+    private var credentialsSection: some View {
+        Section("Credentials") {
+            TextField("Username", text: $draft.username)
+            TextField("Domain", text: $draft.domain)
+            HStack {
+                if showPassword {
+                    TextField("Password", text: $draft.password)
+                } else {
+                    SecureField("Password", text: $draft.password)
+                }
+                Button {
+                    showPassword.toggle()
+                } label: {
+                    Image(systemName: showPassword ? "eye.slash" : "eye")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var rdpSection: some View {
+        Section("RDP Display") {
+            Picker("Colors", selection: $draft.colors) {
+                Text("256 Colors").tag(RDPColors.Colors256)
+                Text("15-bit").tag(RDPColors.Colors15Bit)
+                Text("16-bit").tag(RDPColors.Colors16Bit)
+                Text("24-bit").tag(RDPColors.Colors24Bit)
+                Text("32-bit").tag(RDPColors.Colors32Bit)
+            }
+            Picker("Resolution", selection: $draft.resolution) {
+                Text("Smart Size").tag(RDPResolution.SmartSize)
+                Text("Fit to Window").tag(RDPResolution.FitToWindow)
+                Text("Fullscreen").tag(RDPResolution.Fullscreen)
+            }
+            Picker("Auth Level", selection: $draft.rdpAuthLevel) {
+                Text("No Auth").tag("NoAuth")
+                Text("Warn").tag("WarnAuth")
+                Text("Full Auth").tag("FullAuth")
+            }
+            Toggle("Connect to Console", isOn: $draft.connectToConsole)
+            Toggle("Use CredSSP", isOn: $draft.useCredSsp)
+            Toggle("Font Smoothing", isOn: $draft.enableFontSmoothing)
+            Toggle("Desktop Composition", isOn: $draft.enableDesktopComposition)
+            Toggle("Display Wallpaper", isOn: $draft.displayWallpaper)
+            Toggle("Display Themes", isOn: $draft.displayThemes)
+            TextField("Remote App", text: $draft.startProgram)
+        }
+    }
+
+    private var rdpRedirectSection: some View {
+        Section("RDP Redirection") {
+            Toggle("Clipboard", isOn: $draft.redirectClipboard)
+            Toggle("Disk Drives", isOn: $draft.redirectDiskDrives)
+            Toggle("Printers", isOn: $draft.redirectPrinters)
+            Toggle("Ports", isOn: $draft.redirectPorts)
+            Toggle("Smart Cards", isOn: $draft.redirectSmartCards)
+            Picker("Sound", selection: $draft.redirectSound) {
+                Text("Bring to This Computer").tag(RedirectSound.BringToThisComputer)
+                Text("Leave at Remote").tag(RedirectSound.LeaveAtRemoteComputer)
+                Text("Do Not Play").tag(RedirectSound.DoNotPlay)
+            }
+        }
+    }
+
+    private var rdpGatewaySection: some View {
+        Section("RD Gateway") {
+            Picker("Usage", selection: $draft.rdGatewayUsage) {
+                Text("Never").tag(RDGatewayUsage.Never)
+                Text("Always").tag(RDGatewayUsage.Always)
+                Text("Auto Detect").tag(RDGatewayUsage.Detect)
+            }
+            if draft.rdGatewayUsage != .Never {
+                TextField("Gateway Host", text: $draft.rdGatewayHostname)
+                TextField("Username", text: $draft.rdGatewayUsername)
+                TextField("Domain", text: $draft.rdGatewayDomain)
+                SecureField("Password", text: $draft.rdGatewayPassword)
+            }
+        }
+    }
+
+    private var vncSection: some View {
+        Section("VNC Settings") {
+            Toggle("View Only", isOn: $draft.vncViewOnly)
+            Picker("Auth Mode", selection: $draft.vncAuthMode) {
+                Text("VNC Auth").tag("AuthVNC")
+                Text("Windows Auth").tag("AuthWin")
+            }
+        }
+    }
+
+    private var sshSection: some View {
+        Section("SSH Settings") {
+            TextField("SSH Options", text: $draft.sshOptions)
+        }
+    }
+
+    private var advancedSection: some View {
+        Section("Advanced") {
+            TextField("MAC Address (WOL)", text: $draft.macAddress)
+            TextField("User Field", text: $draft.userField)
+        }
+    }
+
+    // MARK: - Save
+
+    private func save() {
+        // Finalize in-progress IME composition (e.g. 한글) before reading the draft
+        commitPendingTextInput()
+        DispatchQueue.main.async {
+            draft.apply(to: node)
+            state.update(node)
+            state.objectWillChange.send()
+            dismiss()
+        }
+    }
+}

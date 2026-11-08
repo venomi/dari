@@ -1,0 +1,116 @@
+// Thin C facade over libfreerdp3 so Swift can drive an embedded RDP session
+// without touching FreeRDP's struct layouts directly.
+#ifndef MRDP_BRIDGE_H
+#define MRDP_BRIDGE_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct mrdp_session mrdp_session;
+
+typedef enum {
+    MRDP_CERT_REJECT = 0,
+    MRDP_CERT_ACCEPT_PERMANENT = 1,
+    MRDP_CERT_ACCEPT_ONCE = 2
+} mrdp_cert_decision;
+
+typedef enum {
+    MRDP_GATEWAY_NEVER = 0,
+    MRDP_GATEWAY_ALWAYS = 1,
+    MRDP_GATEWAY_DETECT = 2
+} mrdp_gateway_usage;
+
+typedef enum {
+    MRDP_MOUSE_LEFT = 1,
+    MRDP_MOUSE_RIGHT = 2,
+    MRDP_MOUSE_MIDDLE = 3
+} mrdp_mouse_button;
+
+// All callbacks except the input functions run on the session's RDP thread.
+// Callbacks that return a value may block (e.g. waiting for the user).
+typedef struct {
+    void* userdata;
+    void (*on_connected)(void* userdata, uint32_t width, uint32_t height);
+    // Frame buffer is BGRX32 and only valid between mrdp_lock_frame/unlock.
+    void (*on_invalidate)(void* userdata, int32_t x, int32_t y, int32_t w, int32_t h);
+    void (*on_resize)(void* userdata, uint32_t width, uint32_t height);
+    void (*on_disconnected)(void* userdata, uint32_t error_code, const char* message);
+    mrdp_cert_decision (*on_verify_certificate)(void* userdata, const char* host, uint16_t port,
+                                                const char* common_name, const char* subject,
+                                                const char* issuer, const char* fingerprint,
+                                                int changed);
+    // Fill the buffers (NUL-terminated) and return 1, or return 0 to cancel.
+    int (*on_authenticate)(void* userdata, int gateway, char* username, size_t username_len,
+                           char* password, size_t password_len, char* domain, size_t domain_len);
+} mrdp_callbacks;
+
+typedef struct {
+    const char* hostname;
+    uint16_t port;
+    const char* username;
+    const char* password;
+    const char* domain;
+    uint32_t width;
+    uint32_t height;
+    uint32_t color_depth;          // 15, 16, 24 or 32
+    uint32_t keyboard_layout;      // Windows KLID, 0 = server default
+    int console_session;
+    int use_nla;                   // CredSSP
+    int ignore_certificate;
+    int smart_sizing;
+
+    int redirect_clipboard;
+    int audio_mode;                // 0 local, 1 remote, 2 none
+
+    int disable_wallpaper;
+    int disable_themes;
+    int font_smoothing;
+    int desktop_composition;
+    int bitmap_cache_persist;
+
+    mrdp_gateway_usage gateway_usage;
+    const char* gateway_hostname;
+    const char* gateway_username;
+    const char* gateway_password;
+    const char* gateway_domain;
+
+    const char* load_balance_info;
+    const char* remote_program;
+} mrdp_config;
+
+mrdp_session* mrdp_session_new(const mrdp_config* config, const mrdp_callbacks* callbacks);
+// Starts the connection on a background thread. Returns 0 on failure to start.
+int mrdp_session_start(mrdp_session* session);
+// Requests disconnect; on_disconnected fires when the thread winds down.
+void mrdp_session_stop(mrdp_session* session);
+// Stops (if needed), joins the thread and frees everything.
+void mrdp_session_free(mrdp_session* session);
+
+// Frame access. Returns NULL when no frame buffer exists yet; always pair
+// with mrdp_unlock_frame, even after a NULL return.
+const uint8_t* mrdp_lock_frame(mrdp_session* session, uint32_t* width, uint32_t* height,
+                               uint32_t* stride);
+void mrdp_unlock_frame(mrdp_session* session);
+
+// Input (safe to call from the main thread).
+void mrdp_send_mouse_move(mrdp_session* session, uint16_t x, uint16_t y);
+void mrdp_send_mouse_button(mrdp_session* session, mrdp_mouse_button button, int down,
+                            uint16_t x, uint16_t y);
+// delta > 0 scrolls up/right. Clamped to the protocol range.
+void mrdp_send_mouse_wheel(mrdp_session* session, int horizontal, int32_t delta, uint16_t x,
+                           uint16_t y);
+// mac_keycode is NSEvent.keyCode.
+void mrdp_send_key(mrdp_session* session, uint16_t mac_keycode, int down, int repeat);
+void mrdp_send_unicode(mrdp_session* session, uint16_t code_unit, int down);
+// Sends a raw RDP scancode (as built by MAKE_RDP_SCANCODE).
+void mrdp_send_scancode(mrdp_session* session, uint32_t rdp_scancode, int down);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

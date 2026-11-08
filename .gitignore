@@ -1,0 +1,10 @@
+# SwiftPM build output
+.build/
+.swiftpm/
+
+# Packaged app and distribution archives (built by build-app.sh)
+*.app/
+*.zip
+
+# macOS
+.DS_Store
