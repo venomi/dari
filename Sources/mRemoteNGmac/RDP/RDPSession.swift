@@ -35,8 +35,18 @@ enum RDPCursor {
 enum RDPClipboardContent {
     case text(String)
     case bmp(Data)
-    /// The server copied files; `RDPSession.offerRemoteFiles()` puts them on the pasteboard.
+    /// The server copied files; list them with `RDPSession.remoteFiles()`.
     case files
+}
+
+/// One entry of the files the server copied.
+struct RDPRemoteFile {
+    let index: UInt32
+    /// Relative path with "/" separators.
+    let path: String
+    let size: UInt64?
+    let isDirectory: Bool
+    let modified: Date?
 }
 
 /// Desktop size in pixels plus the Windows scale factors that go with it.
@@ -88,6 +98,8 @@ protocol RDPSessionDelegate: AnyObject {
 /// its own thread; this object keeps itself alive until that thread has finished.
 final class RDPSession {
     weak var delegate: RDPSessionDelegate?
+    /// Connection name, for messages about this session.
+    let displayName: String
     private(set) var isConnected = false
     /// Called on the main queue when the server's clipboard changes.
     var onRemoteClipboard: ((RDPClipboardContent) -> Void)?
@@ -98,6 +110,7 @@ final class RDPSession {
     private var redrawPending = false
 
     init?(node: ConnectionNode, metrics: RDPDisplayMetrics, dynamicResolution: Bool) {
+        displayName = node.name.isEmpty ? node.hostname : node.name
         var callbacks = mrdp_callbacks()
         callbacks.userdata = Unmanaged.passUnretained(self).toOpaque()
         callbacks.on_connected = { ud, w, h in
@@ -289,12 +302,47 @@ final class RDPSession {
         mrdp_set_local_files(handle, list)
     }
 
-    /// Puts the files the server copied on the Mac pasteboard; they download when
-    /// pasted. Main thread only.
-    @discardableResult
-    func offerRemoteFiles() -> Bool {
-        guard let handle else { return false }
-        return mrdp_offer_remote_files(handle) != 0
+    /// Lists the files the server copied. Waits for the server (a short round trip).
+    func remoteFiles() -> [RDPRemoteFile]? {
+        guard let handle else { return nil }
+        var list: UnsafeMutablePointer<mrdp_remote_file>?
+        let count = mrdp_remote_files_fetch(handle, &list)
+        guard count >= 0, let list else { return nil }
+        defer { mrdp_remote_files_free(list, count) }
+        return (0..<Int(count)).compactMap { i in
+            let entry = list[i]
+            guard let name = entry.name else { return nil }
+            return RDPRemoteFile(
+                index: UInt32(i),
+                path: String(cString: name),
+                size: entry.has_size != 0 ? entry.size : nil,
+                isDirectory: entry.is_directory != 0,
+                modified: entry.has_modified != 0
+                    ? Date(timeIntervalSince1970: TimeInterval(entry.modified)) : nil)
+        }
+    }
+
+    /// Reads part of a server file into `buffer`. Blocks until the server answers;
+    /// not for the main thread. Returns the byte count, or nil on failure.
+    func readRemoteFile(_ index: UInt32, offset: UInt64,
+                        into buffer: UnsafeMutableRawBufferPointer) -> Int? {
+        guard let handle, let base = buffer.baseAddress, buffer.count > 0 else { return nil }
+        let n = mrdp_remote_file_read(handle, index, offset,
+                                      base.assumingMemoryBound(to: UInt8.self), UInt32(buffer.count))
+        return n >= 0 ? Int(n) : nil
+    }
+
+    /// Asks the server for a file's size. Blocking, like `readRemoteFile`.
+    func remoteFileSize(_ index: UInt32) -> UInt64? {
+        guard let handle else { return nil }
+        var size: UInt64 = 0
+        return mrdp_remote_file_size(handle, index, &size) != 0 ? size : nil
+    }
+
+    /// Makes a waiting `readRemoteFile` fail right away.
+    func cancelRemoteFileRead() {
+        guard let handle else { return }
+        mrdp_remote_file_cancel(handle)
     }
 
     // MARK: - Helpers

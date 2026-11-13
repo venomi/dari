@@ -39,8 +39,18 @@ typedef enum {
 typedef enum {
     MRDP_CLIP_TEXT = 1,        // UTF-8, not NUL-terminated
     MRDP_CLIP_IMAGE_BMP = 2,   // complete .bmp file
-    MRDP_CLIP_FILES = 3        // no data: call mrdp_offer_remote_files on the main thread
+    MRDP_CLIP_FILES = 3        // no data: list them with mrdp_remote_files_fetch
 } mrdp_clip_kind;
+
+// One entry of the server's copied files.
+typedef struct {
+    char* name;                // relative path, '/'-separated; NULL if unusable
+    uint64_t size;
+    int has_size;              // 0: ask with mrdp_remote_file_size
+    int is_directory;
+    int has_modified;
+    int64_t modified;          // seconds since 1970
+} mrdp_remote_file;
 
 // All callbacks except the input functions run on the session's RDP or channel
 // threads. Callbacks that return a value may block (e.g. waiting for the user).
@@ -148,10 +158,19 @@ void mrdp_set_local_clipboard(mrdp_session* session, const char* utf8_text,
 // file:// URLs (CRLF separated). The server reads them on paste.
 void mrdp_set_local_files(mrdp_session* session, const char* uri_list);
 
-// Puts the files the server copied on the Mac pasteboard, one item per top-level
-// entry. They are downloaded when an application pastes them, which blocks that
-// paste. Main thread only. Returns 1 if the pasteboard was replaced.
-int mrdp_offer_remote_files(mrdp_session* session);
+// Lists the files the server copied, parents before their contents. Waits for
+// the server (up to 15 s). Returns the count, or -1; free with mrdp_remote_files_free.
+int mrdp_remote_files_fetch(mrdp_session* session, mrdp_remote_file** files);
+void mrdp_remote_files_free(mrdp_remote_file* files, int count);
+
+// Reads entry `index` of the last fetched list. Both block until the server
+// answers, so call them off the main thread; reads are serialised.
+// mrdp_remote_file_read returns the bytes read, or -1 on failure.
+int64_t mrdp_remote_file_read(mrdp_session* session, uint32_t index, uint64_t offset,
+                              uint8_t* buffer, uint32_t size);
+int mrdp_remote_file_size(mrdp_session* session, uint32_t index, uint64_t* size);
+// Makes a waiting read fail now.
+void mrdp_remote_file_cancel(mrdp_session* session);
 
 #ifdef __cplusplus
 }

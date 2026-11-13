@@ -22,6 +22,10 @@ final class RDPClipboard {
     /// Change count of the pasteboard while it holds server files we offered.
     /// Reading those items would download them, so they are never read back.
     private var serverFilesChangeCount: Int?
+    /// The server files on the pasteboard; their items only hold it weakly.
+    private var remoteFileOffer: RDPRemoteFileOffer?
+    /// Bumped on every server clipboard change, so a slow file list is dropped.
+    private var remoteChangeSerial = 0
     private var timer: Timer?
 
     private init() {
@@ -82,6 +86,7 @@ final class RDPClipboard {
     private func readPasteboard() -> LocalContent {
         if pasteboard.changeCount == serverFilesChangeCount { return .none }
         serverFilesChangeCount = nil
+        remoteFileOffer = nil
 
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] {
@@ -105,6 +110,7 @@ final class RDPClipboard {
     // MARK: - Remote → Mac
 
     private func remoteClipboardChanged(_ content: RDPClipboardContent, from source: RDPSession) {
+        remoteChangeSerial += 1
         var forward: LocalContent = .none
         switch content {
         case .text(let value):
@@ -117,14 +123,34 @@ final class RDPClipboard {
             pasteboard.writeObjects([image])
             forward = .bmp(data)
         case .files:
-            // Fetches the file list (a short wait) and replaces the pasteboard.
-            guard source.offerRemoteFiles() else { return }
-            serverFilesChangeCount = pasteboard.changeCount
+            fetchRemoteFiles(from: source)
+            return
         }
         // Our own write must not bounce back to the session it came from.
         lastChangeCount = pasteboard.changeCount
         for session in sessions.allObjects where session !== source {
             offer(forward, to: session)
+        }
+    }
+
+    /// Lists the server's files off the main thread (a server round trip), then
+    /// offers them on the pasteboard. They download, with progress, when pasted.
+    private func fetchRemoteFiles(from source: RDPSession) {
+        let serial = remoteChangeSerial
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak source] in
+            let files = source?.remoteFiles()
+            DispatchQueue.main.async {
+                guard let self, let source, let files, serial == self.remoteChangeSerial,
+                      let offer = RDPRemoteFileOffer(session: source, files: files),
+                      offer.write(to: self.pasteboard) else { return }
+                self.remoteFileOffer = offer
+                self.serverFilesChangeCount = self.pasteboard.changeCount
+                self.lastChangeCount = self.pasteboard.changeCount
+                // Other sessions get nothing: these files stay with this one.
+                for session in self.sessions.allObjects where session !== source {
+                    self.offer(.none, to: session)
+                }
+            }
         }
     }
 }

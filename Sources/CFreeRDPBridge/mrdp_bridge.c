@@ -80,11 +80,10 @@ struct mrdp_session {
     UINT32 requested_format;        // remote format we asked for eagerly
     int eager_pending;              // eager requests whose reply has not arrived
 
-    // File copy. The file context serves our files to the server and offers the
-    // server's files on the Mac pasteboard, downloading them on paste.
+    // File copy. The file context serves our files to the server; the server's
+    // files are listed and read through mrdp_remote_files_fetch/_read.
     CliprdrFileContext* file;
     UINT32 server_file_format;      // server id of FileGroupDescriptorW, 0 if none
-    int server_has_text;
 
     // Synchronous format data fetch for a paste on the Mac (main thread).
     pthread_mutex_t fetch_lock;
@@ -93,7 +92,20 @@ struct mrdp_session {
     int fetch_done;
     BYTE* fetch_data;
     UINT32 fetch_len;
-    BYTE* fetch_result;             // handed to the file context; kept until the next fetch
+
+    // File contents reads, one at a time (contents_lock). The rest is guarded
+    // by fetch_lock and signalled on fetch_cond.
+    pthread_mutex_t contents_lock;
+    UINT32 contents_stream;
+    int contents_waiting;
+    int contents_done;
+    int contents_ok;
+    uint8_t* contents_buffer;
+    UINT32 contents_capacity;
+    UINT32 contents_len;
+    unsigned clip_generation;       // bumped to abandon waiting reads
+    unsigned format_serial;         // bumped on every server format list
+    unsigned files_serial;          // format_serial when the file list was fetched
 };
 
 static mrdp_session* session_of(rdpContext* context) {
@@ -413,11 +425,9 @@ static UINT clip_server_format_list(CliprdrClientContext* cliprdr,
     if (rc != CHANNEL_RC_OK) return rc;
 
     UINT32 file_format = 0, wanted = 0;
-    int has_text = 0;
     for (UINT32 i = 0; i < list->numFormats; i++) {
         const CLIPRDR_FORMAT* f = &list->formats[i];
         if (f->formatName && strcmp(f->formatName, FORMAT_FILE_LIST) == 0) file_format = f->formatId;
-        if (f->formatId == CF_UNICODETEXT) has_text = 1;
         if (f->formatId == CF_UNICODETEXT) wanted = f->formatId;
         else if (wanted != CF_UNICODETEXT &&
                  (f->formatId == CF_DIB || (f->formatId == CF_DIBV5 && wanted != CF_DIB)))
@@ -427,7 +437,7 @@ static UINT clip_server_format_list(CliprdrClientContext* cliprdr,
 
     pthread_mutex_lock(&s->fetch_lock);
     s->server_file_format = file_format;
-    s->server_has_text = has_text;
+    s->format_serial++;
     pthread_mutex_unlock(&s->fetch_lock);
 
     if (file_format) {
@@ -611,50 +621,187 @@ static BYTE* clip_fetch(mrdp_session* s, UINT32 format, UINT32* len) {
     return data;
 }
 
-// cliprdr_file_context_data_fkt: the server data a Mac application pastes.
-static const void* clip_fetch_for_paste(void* userdata, const char* mime, size_t* size) {
-    mrdp_session* s = userdata;
-    *size = 0;
-    if (!s || !mime) return NULL;
+// MARK: - Server files
 
+// Windows names use '\'; only plain relative paths are accepted.
+static char* clip_local_path(const WCHAR* name, size_t capacity) {
+    char* path = ConvertWCharNToUtf8Alloc(name, capacity, NULL);
+    if (!path) return NULL;
+    for (char* p = path; *p; p++)
+        if (*p == '\\') *p = '/';
+    const char* component = path;
+    for (;;) {
+        const char* slash = strchr(component, '/');
+        size_t len = slash ? (size_t)(slash - component) : strlen(component);
+        if (len == 0 || (len == 1 && component[0] == '.') ||
+            (len == 2 && component[0] == '.' && component[1] == '.')) {
+            free(path);
+            return NULL;
+        }
+        if (!slash) break;
+        component = slash + 1;
+    }
+    return path;
+}
+
+int mrdp_remote_files_fetch(mrdp_session* s, mrdp_remote_file** out) {
+    if (out) *out = NULL;
+    if (!s || !out) return -1;
     pthread_mutex_lock(&s->fetch_lock);
-    UINT32 file_format = s->server_file_format;
+    UINT32 format = s->server_file_format;
+    unsigned serial = s->format_serial;
     pthread_mutex_unlock(&s->fetch_lock);
-
-    int is_files = strcmp(mime, FORMAT_FILE_LIST) == 0;
-    int is_text = strncmp(mime, "text/", 5) == 0;
-    UINT32 format = is_files ? file_format : (is_text ? CF_UNICODETEXT : 0);
-    if (!format) return NULL;
+    if (!format) return -1;
 
     UINT32 len = 0;
     BYTE* data = clip_fetch(s, format, &len);
-    if (data && is_text) {
-        // CF_UNICODETEXT is UTF-16LE; Mac text is UTF-8.
-        size_t utf8_len = 0;
-        char* utf8 = ConvertWCharNToUtf8Alloc((const WCHAR*)data, len / sizeof(WCHAR), &utf8_len);
-        free(data);
-        data = (BYTE*)utf8;
-        len = utf8 ? (UINT32)strnlen(utf8, utf8_len) : 0;
+    if (!data) return -1;
+    FILEDESCRIPTORW* descriptors = NULL;
+    UINT32 count = 0;
+    UINT err = cliprdr_parse_file_list(data, len, &descriptors, &count);
+    free(data);
+    if (err) return -1;
+
+    mrdp_remote_file* files = calloc(count ? count : 1, sizeof(*files));
+    if (!files) {
+        free(descriptors);
+        return -1;
     }
-    free(s->fetch_result);
-    s->fetch_result = data;
-    *size = data ? len : 0;
-    return data;
+    for (UINT32 i = 0; i < count; i++) {
+        const FILEDESCRIPTORW* d = &descriptors[i];
+        mrdp_remote_file* f = &files[i];
+        f->name = clip_local_path(d->cFileName, ARRAYSIZE(d->cFileName));
+        f->is_directory = (d->dwFlags & FD_ATTRIBUTES) &&
+                          (d->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
+        f->has_size = (d->dwFlags & FD_FILESIZE) != 0;
+        f->size = ((uint64_t)d->nFileSizeHigh << 32) | d->nFileSizeLow;
+        if (d->dwFlags & FD_WRITESTIME) {
+            // FILETIME counts 100 ns ticks since 1601.
+            uint64_t ticks = ((uint64_t)d->ftLastWriteTime.dwHighDateTime << 32) |
+                             d->ftLastWriteTime.dwLowDateTime;
+            if (ticks > 116444736000000000ULL) {
+                f->has_modified = 1;
+                f->modified = (int64_t)((ticks - 116444736000000000ULL) / 10000000ULL);
+            }
+        }
+    }
+    free(descriptors);
+    pthread_mutex_lock(&s->fetch_lock);
+    s->files_serial = serial;
+    pthread_mutex_unlock(&s->fetch_lock);
+    *out = files;
+    return (int)count;
 }
 
-int mrdp_offer_remote_files(mrdp_session* s) {
-    if (!s || !s->file) return 0;
-    pthread_mutex_lock(&s->fetch_lock);
-    int has_files = s->server_file_format != 0;
-    int has_text = s->server_has_text;
-    pthread_mutex_unlock(&s->fetch_lock);
-    if (!has_files) return 0;
+void mrdp_remote_files_free(mrdp_remote_file* files, int count) {
+    if (!files) return;
+    for (int i = 0; i < count; i++) free(files[i].name);
+    free(files);
+}
 
-    const char* mimes[2] = { MIME_URI_LIST, MIME_UTF8 };
-    return cliprdr_file_context_set_local_clipboard_data(s->file, clip_fetch_for_paste, s, mimes,
-                                                         has_text ? 2 : 1)
-               ? 1
-               : 0;
+static UINT clip_server_file_contents_response(CliprdrClientContext* cliprdr,
+                                               const CLIPRDR_FILE_CONTENTS_RESPONSE* response) {
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+    pthread_mutex_lock(&s->fetch_lock);
+    if (s->contents_waiting && !s->contents_done && response->streamId == s->contents_stream) {
+        int ok = (response->common.msgFlags & CB_RESPONSE_OK) &&
+                 !(response->common.msgFlags & CB_RESPONSE_FAIL);
+        UINT32 n = ok && response->requestedData ? response->cbRequested : 0;
+        if (n > s->contents_capacity) ok = 0;
+        else if (n > 0) memcpy(s->contents_buffer, response->requestedData, n);
+        s->contents_ok = ok;
+        s->contents_len = ok ? n : 0;
+        s->contents_done = 1;
+        pthread_cond_broadcast(&s->fetch_cond);
+    }
+    pthread_mutex_unlock(&s->fetch_lock);
+    return CHANNEL_RC_OK;
+}
+
+// Sends one file contents request and waits for its reply. Returns 1 on success.
+static int clip_read_contents(mrdp_session* s, uint32_t index, UINT32 flags, uint64_t offset,
+                              uint32_t size, uint8_t* buffer, uint32_t* got) {
+    *got = 0;
+    pthread_mutex_lock(&s->contents_lock);
+    pthread_mutex_lock(&s->fetch_lock);
+    if (s->files_serial != s->format_serial) {
+        // The server copied something else; list indexes no longer match.
+        pthread_mutex_unlock(&s->fetch_lock);
+        pthread_mutex_unlock(&s->contents_lock);
+        return 0;
+    }
+    unsigned generation = s->clip_generation;
+    UINT32 stream = ++s->contents_stream;
+    s->contents_waiting = 1;
+    s->contents_done = 0;
+    s->contents_ok = 0;
+    s->contents_len = 0;
+    s->contents_buffer = buffer;
+    s->contents_capacity = size;
+    pthread_mutex_unlock(&s->fetch_lock);
+
+    CLIPRDR_FILE_CONTENTS_REQUEST request = { 0 };
+    request.common.msgType = CB_FILECONTENTS_REQUEST;
+    request.streamId = stream;
+    request.listIndex = index;
+    request.dwFlags = flags;
+    request.nPositionLow = (UINT32)(offset & 0xFFFFFFFF);
+    request.nPositionHigh = (UINT32)(offset >> 32);
+    request.cbRequested = size;
+
+    pthread_mutex_lock(&s->chan_lock);
+    CliprdrClientContext* cliprdr = s->clip_ready ? s->cliprdr : NULL;
+    UINT rc = cliprdr && cliprdr->ClientFileContentsRequest
+                  ? cliprdr->ClientFileContentsRequest(cliprdr, &request)
+                  : ERROR_INVALID_STATE;
+    pthread_mutex_unlock(&s->chan_lock);
+
+    pthread_mutex_lock(&s->fetch_lock);
+    if (rc == CHANNEL_RC_OK) {
+        struct timeval now;
+        gettimeofday(&now, NULL);
+        struct timespec deadline = { now.tv_sec + MRDP_FETCH_TIMEOUT_SEC, now.tv_usec * 1000 };
+        while (!s->contents_done && s->connected && generation == s->clip_generation) {
+            if (pthread_cond_timedwait(&s->fetch_cond, &s->fetch_lock, &deadline) == ETIMEDOUT)
+                break;
+        }
+    }
+    int ok = s->contents_done && s->contents_ok;
+    *got = ok ? s->contents_len : 0;
+    s->contents_waiting = 0;
+    s->contents_buffer = NULL;
+    s->contents_capacity = 0;
+    pthread_mutex_unlock(&s->fetch_lock);
+    pthread_mutex_unlock(&s->contents_lock);
+    return ok;
+}
+
+int64_t mrdp_remote_file_read(mrdp_session* s, uint32_t index, uint64_t offset, uint8_t* buffer,
+                              uint32_t size) {
+    if (!s || !buffer || size == 0) return -1;
+    uint32_t got = 0;
+    if (!clip_read_contents(s, index, FILECONTENTS_RANGE, offset, size, buffer, &got)) return -1;
+    return got;
+}
+
+int mrdp_remote_file_size(mrdp_session* s, uint32_t index, uint64_t* size) {
+    if (!s || !size) return 0;
+    uint8_t buffer[8] = { 0 };
+    uint32_t got = 0;
+    if (!clip_read_contents(s, index, FILECONTENTS_SIZE, 0, sizeof(buffer), buffer, &got) ||
+        got < sizeof(buffer))
+        return 0;
+    memcpy(size, buffer, sizeof(*size));
+    return 1;
+}
+
+void mrdp_remote_file_cancel(mrdp_session* s) {
+    if (!s) return;
+    pthread_mutex_lock(&s->fetch_lock);
+    s->clip_generation++;
+    pthread_cond_broadcast(&s->fetch_cond);
+    pthread_mutex_unlock(&s->fetch_lock);
 }
 
 static void clip_init(mrdp_session* s, CliprdrClientContext* cliprdr) {
@@ -664,8 +811,10 @@ static void clip_init(mrdp_session* s, CliprdrClientContext* cliprdr) {
     cliprdr->ServerFormatListResponse = clip_server_format_list_response;
     cliprdr->ServerFormatDataRequest = clip_server_format_data_request;
     cliprdr->ServerFormatDataResponse = clip_server_format_data_response;
-    // Sets cliprdr->custom and the file contents / lock handlers.
+    // Sets cliprdr->custom and the file contents / lock handlers. Server file
+    // contents come to us: we download them ourselves, with progress.
     (void)cliprdr_file_context_init(s->file, cliprdr);
+    cliprdr->ServerFileContentsResponse = clip_server_file_contents_response;
     pthread_mutex_lock(&s->chan_lock);
     s->cliprdr = cliprdr;
     s->clip_ready = 0;
@@ -676,6 +825,7 @@ static void clip_wake_fetch(mrdp_session* s) {
     pthread_mutex_lock(&s->fetch_lock);
     s->server_file_format = 0;
     s->eager_pending = 0;
+    s->clip_generation++;
     pthread_cond_broadcast(&s->fetch_cond);
     pthread_mutex_unlock(&s->fetch_lock);
 }
@@ -980,6 +1130,7 @@ mrdp_session* mrdp_session_new(const mrdp_config* config, const mrdp_callbacks* 
                                     config->device_scale };
     pthread_mutex_init(&s->fetch_lock, NULL);
     pthread_cond_init(&s->fetch_cond, NULL);
+    pthread_mutex_init(&s->contents_lock, NULL);
     s->clipboard = ClipboardCreate();
     if (!s->clipboard) goto fail;
     s->file = cliprdr_file_context_new(s);
@@ -1007,6 +1158,7 @@ fail:
     pthread_mutex_destroy(&s->chan_lock);
     pthread_mutex_destroy(&s->fetch_lock);
     pthread_cond_destroy(&s->fetch_cond);
+    pthread_mutex_destroy(&s->contents_lock);
     free(s);
     return NULL;
 }
@@ -1078,11 +1230,11 @@ void mrdp_session_free(mrdp_session* s) {
     freerdp_client_context_free(s->context);
     cliprdr_file_context_free(s->file);
     ClipboardDestroy(s->clipboard);
-    free(s->fetch_result);
     pthread_mutex_destroy(&s->frame_lock);
     pthread_mutex_destroy(&s->chan_lock);
     pthread_mutex_destroy(&s->fetch_lock);
     pthread_cond_destroy(&s->fetch_cond);
+    pthread_mutex_destroy(&s->contents_lock);
     free(s);
 }
 

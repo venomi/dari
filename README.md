@@ -31,7 +31,7 @@ swift build                 # debug build
 - Graphics pipeline (RDP 8+) with H.264/AVC444 and progressive RemoteFX on 32-bit sessions
 - Remote pointer shapes, scaled with the desktop
 - Clipboard text and images in both directions (polled every 0.5 s; also flows between sessions)
-- Clipboard file copy in both directions: copy in Finder and paste in the session, or copy on the server and paste in Finder (files download when pasted; Korean names are sent composed)
+- Clipboard file copy in both directions: copy in Finder and paste in the session, or copy on the server and paste in Finder (files download when pasted, with a progress window showing the current file, size, speed and time left, and a Cancel button; Korean names are sent composed)
 - Audio playback on the Mac ("Bring to this computer")
 - "Disk Drives" shares the Mac home folder as drive `Mac`
 - Automatic resize follows the tab size via the display control channel (Smart Size scales instead)
@@ -41,5 +41,5 @@ swift build                 # debug build
 ## Known limitations
 
 - Microphone, printer, port and smart card redirection are not supported.
-- Files copied on the server are only offered on the Mac, not to other open sessions; disconnecting any session clears files copied from the server that were not yet pasted.
+- Files copied on the server are only offered on the Mac, not to other open sessions; files copied from a server can no longer be pasted once that session disconnects or the server copies something else.
 - The Homebrew FreeRDP build pulls in ffmpeg (including GPL x264/x265) and targets the build machine's macOS version; build FreeRDP from source without ffmpeg/X11 before distributing.
