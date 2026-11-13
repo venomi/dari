@@ -26,6 +26,7 @@ let package = Package(
                 .linkedLibrary("freerdp-client3"),
                 .linkedLibrary("freerdp3"),
                 .linkedLibrary("winpr3"),
+                .linkedFramework("CoreFoundation"),
             ]
         ),
         .executableTarget(

@@ -8,6 +8,17 @@ final class RDPSessionView: NSView {
     }
     /// ⌘W while the session has focus closes its tab instead of the window.
     var onCloseRequest: (() -> Void)?
+    /// The view's size or backing scale changed (e.g. window resized, moved to
+    /// another display).
+    var onGeometryChange: (() -> Void)?
+
+    /// Pointer shape sent by the server.
+    var remoteCursor: RDPCursor = .arrow {
+        didSet { rebuildCursor() }
+    }
+    private var cursor = NSCursor.arrow
+    private static let hiddenCursor = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)),
+                                               hotSpot: .zero)
 
     private var image: CGImage?
     private var trackingArea: NSTrackingArea?
@@ -19,6 +30,7 @@ final class RDPSessionView: NSView {
     private var commandUsedForShortcut = false
     private var commandKeyCode: UInt16 = 0
     private var injectedControl = false
+    private var lastCapsLockHangul = Date.distantPast
 
     // Shortcuts that stay with macOS while the session has focus.
     private static let reservedCommandKeys: Set<String> = ["q", "h", "m", "`"]
@@ -38,7 +50,6 @@ final class RDPSessionView: NSView {
     private enum Scancode {
         static let leftControl: UInt32 = 0x1D
         static let leftWindows: UInt32 = 0x15B   // extended 0x5B
-        static let hangul: UInt32 = 0x72
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -52,8 +63,60 @@ final class RDPSessionView: NSView {
     }
 
     func refresh() {
+        let oldSize = image.map { CGSize(width: $0.width, height: $0.height) }
         image = session?.makeImage()
         needsDisplay = true
+        // A new remote desktop size changes how big a remote pixel is on screen.
+        if image.map({ CGSize(width: $0.width, height: $0.height) }) != oldSize { rebuildCursor() }
+    }
+
+    // MARK: - Geometry
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed {
+            rebuildCursor()
+            onGeometryChange?()
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        onGeometryChange?()
+    }
+
+    // MARK: - Cursor
+
+    /// Scales the remote pointer by the same factor as the remote desktop.
+    private func rebuildCursor() {
+        switch remoteCursor {
+        case .arrow:
+            cursor = .arrow
+        case .hidden:
+            cursor = Self.hiddenCursor
+        case .image(let cgImage, let hotSpot):
+            let rect = imageRect
+            let pointsPerPixel = image.map { rect.width / CGFloat($0.width) } ?? 1
+            let size = NSSize(width: max(1, CGFloat(cgImage.width) * pointsPerPixel),
+                              height: max(1, CGFloat(cgImage.height) * pointsPerPixel))
+            let nsImage = NSImage(cgImage: cgImage, size: size)
+            cursor = NSCursor(image: nsImage, hotSpot: NSPoint(x: hotSpot.x * pointsPerPixel,
+                                                               y: hotSpot.y * pointsPerPixel))
+        }
+        window?.invalidateCursorRects(for: self)
+        if let window, window.isKeyWindow,
+           bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+            cursor.set()
+        }
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: cursor)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        cursor.set()
     }
 
     // MARK: - Drawing
@@ -73,8 +136,13 @@ final class RDPSessionView: NSView {
         context.setFillColor(NSColor.black.cgColor)
         context.fill(bounds)
         guard let image else { return }
-        context.interpolationQuality = .medium
-        context.draw(image, in: imageRect)
+        let rect = imageRect
+        // Pixel-exact (e.g. Retina sessions that match the view) needs no filtering.
+        let backing = window?.backingScaleFactor ?? 1
+        let exact = abs(rect.width * backing - CGFloat(image.width)) < 1
+            && abs(rect.height * backing - CGFloat(image.height)) < 1
+        context.interpolationQuality = exact ? .none : .medium
+        context.draw(image, in: rect)
     }
 
     // MARK: - Mouse
@@ -83,7 +151,7 @@ final class RDPSessionView: NSView {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                  options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
                                   owner: self)
         addTrackingArea(area)
         trackingArea = area
@@ -201,9 +269,18 @@ final class RDPSessionView: NSView {
                 endCommand()
             }
         case MacKey.capsLock:
-            // macOS reports the lock state, not the key; toggle the remote side.
-            session?.key(macKeyCode: code, down: true)
-            session?.key(macKeyCode: code, down: false)
+            // macOS reports the lock state, not the key, so send one tap per change.
+            if RDPKeyboard.capsLockSendsHangul {
+                // When macOS uses Caps Lock to switch input sources it can report
+                // one tap twice; a second toggle would undo the first.
+                let now = Date()
+                guard now.timeIntervalSince(lastCapsLockHangul) > 0.3 else { return }
+                lastCapsLockHangul = now
+                sendHangul()
+            } else {
+                session?.key(macKeyCode: code, down: true)
+                session?.key(macKeyCode: code, down: false)
+            }
         default:
             if let flag = MacKey.modifierFlags[code] {
                 session?.key(macKeyCode: code, down: flags.contains(flag))
@@ -219,10 +296,19 @@ final class RDPSessionView: NSView {
             injectedControl = false
         }
         if !commandUsedForShortcut {
-            let tap = commandKeyCode == MacKey.rightCommand ? Scancode.hangul : Scancode.leftWindows
-            session?.scancode(tap, down: true)
-            session?.scancode(tap, down: false)
+            if commandKeyCode == MacKey.rightCommand {
+                sendHangul()
+            } else {
+                session?.scancode(Scancode.leftWindows, down: true)
+                session?.scancode(Scancode.leftWindows, down: false)
+            }
         }
+    }
+
+    private func sendHangul() {
+        let code = RDPKeyboard.hangulScancode
+        session?.scancode(code, down: true)
+        session?.scancode(code, down: false)
     }
 
     override func resignFirstResponder() -> Bool {

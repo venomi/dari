@@ -40,6 +40,11 @@ struct mRemoteNGmacApp: App {
                 }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             }
+
+            CommandMenu("Session") {
+                RetinaResolutionToggle()
+                CapsLockHangulToggle()
+            }
         }
     }
 }
@@ -64,5 +69,24 @@ private struct RecentFilesMenuContent: View {
             }
         }
         .disabled(recents.files.isEmpty)
+    }
+}
+
+/// Renders RDP sessions at the display's native pixel density with matching
+/// Windows scaling. Off sends one remote pixel per point (sharper on old servers,
+/// less bandwidth).
+private struct RetinaResolutionToggle: View {
+    @AppStorage(RDPDisplayMetrics.highDPIKey) private var enabled = true
+
+    var body: some View {
+        Toggle("Use Retina Resolution", isOn: $enabled)
+    }
+}
+
+private struct CapsLockHangulToggle: View {
+    @AppStorage(RDPKeyboard.capsLockHangulKey) private var enabled = RDPKeyboard.capsLockSendsHangulDefault
+
+    var body: some View {
+        Toggle("Caps Lock Switches Korean/English", isOn: $enabled)
     }
 }

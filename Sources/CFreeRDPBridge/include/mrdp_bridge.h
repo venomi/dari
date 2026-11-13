@@ -30,8 +30,21 @@ typedef enum {
     MRDP_MOUSE_MIDDLE = 3
 } mrdp_mouse_button;
 
-// All callbacks except the input functions run on the session's RDP thread.
-// Callbacks that return a value may block (e.g. waiting for the user).
+typedef enum {
+    MRDP_CURSOR_DEFAULT = 0,   // system arrow
+    MRDP_CURSOR_HIDDEN = 1,
+    MRDP_CURSOR_IMAGE = 2      // pixels are BGRA32, straight alpha, tightly packed
+} mrdp_cursor_kind;
+
+typedef enum {
+    MRDP_CLIP_TEXT = 1,        // UTF-8, not NUL-terminated
+    MRDP_CLIP_IMAGE_BMP = 2,   // complete .bmp file
+    MRDP_CLIP_FILES = 3        // no data: call mrdp_offer_remote_files on the main thread
+} mrdp_clip_kind;
+
+// All callbacks except the input functions run on the session's RDP or channel
+// threads. Callbacks that return a value may block (e.g. waiting for the user).
+// Pointer arguments are only valid for the duration of the callback.
 typedef struct {
     void* userdata;
     void (*on_connected)(void* userdata, uint32_t width, uint32_t height);
@@ -46,6 +59,12 @@ typedef struct {
     // Fill the buffers (NUL-terminated) and return 1, or return 0 to cancel.
     int (*on_authenticate)(void* userdata, int gateway, char* username, size_t username_len,
                            char* password, size_t password_len, char* domain, size_t domain_len);
+    // Remote pointer shape changed. hot_x/hot_y are in cursor pixels.
+    void (*on_cursor)(void* userdata, mrdp_cursor_kind kind, const uint8_t* bgra, uint32_t width,
+                      uint32_t height, uint32_t hot_x, uint32_t hot_y);
+    // The remote clipboard changed and its contents were fetched.
+    void (*on_remote_clipboard)(void* userdata, mrdp_clip_kind kind, const uint8_t* data,
+                                size_t length);
 } mrdp_callbacks;
 
 typedef struct {
@@ -65,6 +84,11 @@ typedef struct {
 
     int redirect_clipboard;
     int audio_mode;                // 0 local, 1 remote, 2 none
+    int redirect_home_drive;       // share the Mac home folder as a drive
+
+    int dynamic_resolution;        // follow the view size via the display control channel
+    uint32_t desktop_scale;        // 100-500 (%), 0 = server default
+    uint32_t device_scale;         // 100, 140 or 180, 0 = server default
 
     int disable_wallpaper;
     int disable_themes;
@@ -108,6 +132,26 @@ void mrdp_send_key(mrdp_session* session, uint16_t mac_keycode, int down, int re
 void mrdp_send_unicode(mrdp_session* session, uint16_t code_unit, int down);
 // Sends a raw RDP scancode (as built by MAKE_RDP_SCANCODE).
 void mrdp_send_scancode(mrdp_session* session, uint32_t rdp_scancode, int down);
+
+// Asks the server to change the desktop size (pixels) and scale. Safe to call
+// any time: the latest request is kept and sent once the display control
+// channel is up. Returns 0 if dynamic resolution is off for this session.
+int mrdp_request_resize(mrdp_session* session, uint32_t width, uint32_t height,
+                        uint32_t desktop_scale, uint32_t device_scale);
+
+// Replaces the clipboard offered to the server. Pass text (UTF-8, NUL-terminated)
+// or a .bmp image, or neither to offer nothing. Safe to call before connecting.
+void mrdp_set_local_clipboard(mrdp_session* session, const char* utf8_text,
+                              const uint8_t* bmp, size_t bmp_length);
+
+// Offers files from the Mac clipboard to the server as a text/uri-list of
+// file:// URLs (CRLF separated). The server reads them on paste.
+void mrdp_set_local_files(mrdp_session* session, const char* uri_list);
+
+// Puts the files the server copied on the Mac pasteboard, one item per top-level
+// entry. They are downloaded when an application pastes them, which blocks that
+// paste. Main thread only. Returns 1 if the pasteboard was replaced.
+int mrdp_offer_remote_files(mrdp_session* session);
 
 #ifdef __cplusplus
 }

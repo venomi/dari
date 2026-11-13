@@ -253,6 +253,7 @@ struct ConnectionEditView: View {
         Section("RDP Redirection") {
             Toggle("Clipboard", isOn: $draft.redirectClipboard)
             Toggle("Disk Drives", isOn: $draft.redirectDiskDrives)
+                .help("Shares your Mac home folder with the remote computer as drive \"Mac\".")
             Toggle("Printers", isOn: $draft.redirectPrinters)
             Toggle("Ports", isOn: $draft.redirectPorts)
             Toggle("Smart Cards", isOn: $draft.redirectSmartCards)

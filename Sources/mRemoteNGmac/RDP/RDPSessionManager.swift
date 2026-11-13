@@ -15,6 +15,22 @@ final class RDPSessionManager: ObservableObject {
 
     var activeTab: RDPTab? { tabs.first { $0.id == activeTabID } }
 
+    private var highDPI = RDPDisplayMetrics.highDPIEnabled
+    private var defaultsObserver: NSObjectProtocol?
+
+    private init() {
+        // Toggling Retina resolution resizes open sessions that can follow it.
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let value = RDPDisplayMetrics.highDPIEnabled
+            guard value != self.highDPI else { return }
+            self.highDPI = value
+            self.tabs.forEach { $0.updateRemoteSize() }
+        }
+    }
+
     func connect(_ node: ConnectionNode) throws {
         if let existing = tabs.first(where: { $0.node.id == node.id }) {
             activeTabID = existing.id
@@ -41,12 +57,10 @@ final class RDPSessionManager: ObservableObject {
         tabs.first { $0.node.id == node.id }
     }
 
-    /// Remote desktop size in points for a new session.
-    fileprivate var desktopSize: CGSize {
-        // Even widths keep some servers' codecs happy.
-        let width = max(640, (Int(sessionAreaSize.width) / 2) * 2)
-        let height = max(480, Int(sessionAreaSize.height))
-        return CGSize(width: width, height: height)
+    /// Remote desktop metrics for a new session, sized to the session area.
+    fileprivate func initialMetrics(backingScale: CGFloat?) -> RDPDisplayMetrics {
+        let scale = backingScale ?? NSScreen.main?.backingScaleFactor ?? 1
+        return RDPDisplayMetrics(points: sessionAreaSize, backingScale: scale)
     }
 }
 
@@ -65,6 +79,10 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
 
     private weak var manager: RDPSessionManager?
     private var session: RDPSession?
+    private var resizeWork: DispatchWorkItem?
+
+    /// mRemoteNG's "Automatic Resize"; Smart Size keeps the desktop size and scales it.
+    private var followsViewSize: Bool { node.automaticResize && node.resolution != .SmartSize }
 
     var title: String { node.name.isEmpty ? node.hostname : node.name }
 
@@ -75,14 +93,37 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
             guard let self else { return }
             self.manager?.close(self)
         }
+        sessionView.onGeometryChange = { [weak self] in self?.scheduleRemoteResize() }
+    }
+
+    /// Debounced so a live window resize sends one layout, not dozens.
+    private func scheduleRemoteResize() {
+        guard followsViewSize, session != nil else { return }
+        resizeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateRemoteSize() }
+        resizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// Requests a remote desktop that matches the session view right now.
+    func updateRemoteSize() {
+        guard followsViewSize, let session else { return }
+        let size = sessionView.bounds.size
+        guard size.width >= 100, size.height >= 100 else { return }
+        let scale = sessionView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1
+        session.requestResize(RDPDisplayMetrics(points: size, backingScale: scale))
     }
 
     fileprivate func start() throws {
-        let size = manager?.desktopSize ?? CGSize(width: 1280, height: 800)
-        guard let session = RDPSession(node: node, width: Int(size.width), height: Int(size.height)) else {
+        let metrics = manager?.initialMetrics(backingScale: sessionView.window?.backingScaleFactor)
+            ?? RDPDisplayMetrics(points: CGSize(width: 1280, height: 800), backingScale: 1)
+        guard let session = RDPSession(node: node, metrics: metrics,
+                                       dynamicResolution: followsViewSize) else {
             throw LaunchError.scriptFailed("Could not initialise FreeRDP session")
         }
         session.delegate = self
+        sessionView.remoteCursor = .arrow
+        if node.redirectClipboard { RDPClipboard.shared.register(session) }
         sessionView.session = session
         self.session = session
         status = .connecting
@@ -97,6 +138,8 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
     }
 
     fileprivate func disconnect() {
+        resizeWork?.cancel()
+        if let session { RDPClipboard.shared.unregister(session) }
         session?.delegate = nil
         session?.disconnect()
         session = nil
@@ -109,6 +152,12 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
         status = .connected
         sessionView.window?.makeFirstResponder(sessionView)
         sessionView.refresh()
+        // The view may have changed size while connecting.
+        updateRemoteSize()
+    }
+
+    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RDPCursor) {
+        sessionView.remoteCursor = cursor
     }
 
     func rdpSessionNeedsDisplay(_ session: RDPSession) {

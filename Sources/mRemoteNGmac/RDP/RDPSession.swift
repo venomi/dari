@@ -24,6 +24,47 @@ enum RDPCertificateDecision {
     }
 }
 
+/// Remote pointer shape. Image pixels are remote desktop pixels.
+enum RDPCursor {
+    case arrow
+    case hidden
+    case image(CGImage, hotSpot: CGPoint)
+}
+
+/// Remote clipboard contents fetched from the server.
+enum RDPClipboardContent {
+    case text(String)
+    case bmp(Data)
+    /// The server copied files; `RDPSession.offerRemoteFiles()` puts them on the pasteboard.
+    case files
+}
+
+/// Desktop size in pixels plus the Windows scale factors that go with it.
+struct RDPDisplayMetrics: Equatable {
+    static let highDPIKey = "RDPUseRetinaResolution"
+
+    let width: Int
+    let height: Int
+    let desktopScale: UInt32   // percent, 100-500
+    let deviceScale: UInt32    // 100, 140 or 180
+
+    /// Whether sessions render at the display's native (Retina) pixel density.
+    static var highDPIEnabled: Bool {
+        UserDefaults.standard.object(forKey: highDPIKey) as? Bool ?? true
+    }
+
+    /// Metrics for a session area of `points`, on a display with `backingScale`.
+    init(points: CGSize, backingScale: CGFloat, highDPI: Bool = RDPDisplayMetrics.highDPIEnabled) {
+        let scale = highDPI ? max(1, backingScale) : 1
+        let w = max(640, Int((points.width * scale).rounded()))
+        let h = max(480, Int((points.height * scale).rounded()))
+        width = min(8192, (w / 2) * 2)   // even widths keep servers' codecs happy
+        height = min(8192, h)
+        desktopScale = UInt32(min(500, max(100, (scale * 100).rounded())))
+        deviceScale = desktopScale >= 180 ? 180 : (desktopScale >= 140 ? 140 : 100)
+    }
+}
+
 struct RDPCredentials {
     var username: String
     var password: String
@@ -40,6 +81,7 @@ protocol RDPSessionDelegate: AnyObject {
                     completion: @escaping (RDPCertificateDecision) -> Void)
     func rdpSession(_ session: RDPSession, needsCredentialsForGateway gateway: Bool,
                     current: RDPCredentials, completion: @escaping (RDPCredentials?) -> Void)
+    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RDPCursor)
 }
 
 /// Swift owner of one embedded FreeRDP connection. The FreeRDP event loop runs on
@@ -47,13 +89,15 @@ protocol RDPSessionDelegate: AnyObject {
 final class RDPSession {
     weak var delegate: RDPSessionDelegate?
     private(set) var isConnected = false
+    /// Called on the main queue when the server's clipboard changes.
+    var onRemoteClipboard: ((RDPClipboardContent) -> Void)?
 
     private var handle: OpaquePointer?
     private var keepAlive: RDPSession?
     private let redrawLock = NSLock()
     private var redrawPending = false
 
-    init?(node: ConnectionNode, width: Int, height: Int) {
+    init?(node: ConnectionNode, metrics: RDPDisplayMetrics, dynamicResolution: Bool) {
         var callbacks = mrdp_callbacks()
         callbacks.userdata = Unmanaged.passUnretained(self).toOpaque()
         callbacks.on_connected = { ud, w, h in
@@ -104,7 +148,39 @@ final class RDPSession {
             return 1
         }
 
-        let created: OpaquePointer? = RDPSession.withConfig(node: node, width: width, height: height) { config in
+        callbacks.on_cursor = { ud, kind, pixels, w, h, hotX, hotY in
+            let cursor: RDPCursor
+            switch kind {
+            case MRDP_CURSOR_HIDDEN: cursor = .hidden
+            case MRDP_CURSOR_IMAGE:
+                guard let pixels, let image = RDPSession.cursorImage(pixels, width: Int(w), height: Int(h)) else {
+                    cursor = .arrow
+                    break
+                }
+                cursor = .image(image, hotSpot: CGPoint(x: Int(hotX), y: Int(hotY)))
+            default: cursor = .arrow
+            }
+            RDPSession.from(ud).onMain { $0.delegate?.rdpSession($0, didChangeCursor: cursor) }
+        }
+        callbacks.on_remote_clipboard = { ud, kind, bytes, length in
+            if kind == MRDP_CLIP_FILES {
+                RDPSession.from(ud).onMain { $0.onRemoteClipboard?(.files) }
+                return
+            }
+            guard let bytes, length > 0 else { return }
+            let data = Data(bytes: bytes, count: length)
+            let content: RDPClipboardContent
+            if kind == MRDP_CLIP_TEXT {
+                guard let text = String(data: data, encoding: .utf8) else { return }
+                content = .text(text)
+            } else {
+                content = .bmp(data)
+            }
+            RDPSession.from(ud).onMain { $0.onRemoteClipboard?(content) }
+        }
+
+        let created: OpaquePointer? = RDPSession.withConfig(node: node, metrics: metrics,
+                                                            dynamicResolution: dynamicResolution) { config in
             withUnsafePointer(to: &callbacks) { mrdp_session_new(config, $0) }
         }
         guard let created else { return nil }
@@ -178,6 +254,49 @@ final class RDPSession {
         mrdp_send_scancode(handle, code, down ? 1 : 0)
     }
 
+    // MARK: - Display and clipboard
+
+    /// Asks the server to resize its desktop; ignored when dynamic resolution is off.
+    func requestResize(_ metrics: RDPDisplayMetrics) {
+        guard let handle else { return }
+        _ = mrdp_request_resize(handle, UInt32(metrics.width), UInt32(metrics.height),
+                                metrics.desktopScale, metrics.deviceScale)
+    }
+
+    /// Replaces what this session offers the server's clipboard.
+    func setLocalClipboard(text: String?, bmp: Data?) {
+        guard let handle else { return }
+        if let text {
+            mrdp_set_local_clipboard(handle, text, nil, 0)
+        } else if let bmp {
+            bmp.withUnsafeBytes { raw in
+                mrdp_set_local_clipboard(handle, nil, raw.bindMemory(to: UInt8.self).baseAddress, raw.count)
+            }
+        } else {
+            mrdp_set_local_clipboard(handle, nil, nil, 0)
+        }
+    }
+
+    /// Offers Mac files to the server. Folders are sent with their contents.
+    func setLocalFiles(_ urls: [URL]) {
+        guard let handle else { return }
+        // winpr cannot enumerate a folder URL that ends in "/", as Finder's do.
+        let list = urls.map { url -> String in
+            var uri = URL(fileURLWithPath: url.path, isDirectory: false).absoluteString
+            while uri.hasSuffix("/") && uri.count > "file:///".count { uri.removeLast() }
+            return uri + "\r\n"
+        }.joined()
+        mrdp_set_local_files(handle, list)
+    }
+
+    /// Puts the files the server copied on the Mac pasteboard; they download when
+    /// pasted. Main thread only.
+    @discardableResult
+    func offerRemoteFiles() -> Bool {
+        guard let handle else { return false }
+        return mrdp_offer_remote_files(handle) != 0
+    }
+
     // MARK: - Helpers
 
     private static func from(_ userdata: UnsafeMutableRawPointer?) -> RDPSession {
@@ -219,7 +338,20 @@ final class RDPSession {
         buffer[bytes.count] = 0
     }
 
-    private static func withConfig<R>(node: ConnectionNode, width: Int, height: Int,
+    /// Copies BGRA (straight alpha) cursor pixels into a CGImage.
+    private static func cursorImage(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0 else { return nil }
+        let data = Data(bytes: pixels, count: width * height * 4)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue
+                                                | CGImageAlphaInfo.first.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private static func withConfig<R>(node: ConnectionNode, metrics: RDPDisplayMetrics,
+                                      dynamicResolution: Bool,
                                       _ body: (UnsafePointer<mrdp_config>) -> R) -> R {
         let strings = [node.hostname, node.username, node.password, node.domain,
                        node.rdGatewayHostname, node.rdGatewayUsername, node.rdGatewayPassword,
@@ -233,14 +365,19 @@ final class RDPSession {
         config.username = UnsafePointer(cStrings[1])
         config.password = UnsafePointer(cStrings[2])
         config.domain = UnsafePointer(cStrings[3])
-        config.width = UInt32(width)
-        config.height = UInt32(height)
+        config.width = UInt32(metrics.width)
+        config.height = UInt32(metrics.height)
+        config.desktop_scale = metrics.desktopScale
+        config.device_scale = metrics.deviceScale
+        config.dynamic_resolution = dynamicResolution ? 1 : 0
         config.color_depth = colorDepth(node.colors)
+        config.keyboard_layout = RDPKeyboard.remoteLayout
         config.console_session = node.connectToConsole ? 1 : 0
         config.use_nla = node.useCredSsp ? 1 : 0
         config.ignore_certificate = 0
         config.smart_sizing = node.resolution == .SmartSize ? 1 : 0
         config.redirect_clipboard = node.redirectClipboard ? 1 : 0
+        config.redirect_home_drive = node.redirectDiskDrives ? 1 : 0
         switch node.redirectSound {
         case .BringToThisComputer: config.audio_mode = 0
         case .LeaveAtRemoteComputer: config.audio_mode = 1

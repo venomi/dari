@@ -1,27 +1,57 @@
 #include "mrdp_bridge.h"
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <errno.h>
 #include <pthread.h>
+#include <sys/time.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <freerdp/freerdp.h>
 #include <freerdp/client.h>
+#include <freerdp/client/cliprdr.h>
+#include <freerdp/client/client_cliprdr_file.h>
+#include <freerdp/client/cmdline.h>
+#include <freerdp/client/disp.h>
+#include <freerdp/codec/color.h>
 #include <freerdp/error.h>
+#include <freerdp/event.h>
 #include <freerdp/gdi/gdi.h>
+#include <freerdp/graphics.h>
 #include <freerdp/input.h>
 #include <freerdp/scancode.h>
 #include <freerdp/settings.h>
+#include <freerdp/utils/cliprdr_utils.h>
+#include <winpr/clipboard.h>
 #include <winpr/input.h>
 #include <winpr/synch.h>
+#include <winpr/user.h>
 
 // macOS virtual keycodes that winpr does not map (JIS/Korean language keys).
 #define MAC_KEYCODE_LANG2 0x66 // Eisu  -> Hanja
 #define MAC_KEYCODE_LANG1 0x68 // Kana  -> Hangul
 
+static const char MIME_UTF8[] = "text/plain;charset=utf-8";
+static const char MIME_BMP[] = "image/bmp";
+static const char MIME_URI_LIST[] = "text/uri-list";
+static const char FORMAT_FILE_LIST[] = "FileGroupDescriptorW";
+
+// How long a paste on the Mac waits for one reply from the server.
+#define MRDP_FETCH_TIMEOUT_SEC 15
+
 typedef struct {
     rdpClientContext common;
     mrdp_session* session;
 } mrdp_context;
+
+typedef struct {
+    rdpPointer pointer;
+    uint8_t* bgra;
+} mrdp_pointer;
+
+typedef struct {
+    uint32_t width, height, desktop_scale, device_scale;
+} mrdp_layout;
 
 struct mrdp_session {
     mrdp_callbacks cb;
@@ -30,6 +60,40 @@ struct mrdp_session {
     int thread_started;
     pthread_mutex_t frame_lock;
     volatile int connected;
+
+    // Channel interfaces are set and cleared on channel threads and used from
+    // the main thread, so they are only touched under chan_lock.
+    pthread_mutex_t chan_lock;
+
+    int korean_keyboard;            // Korean layout: Han/Eng is right Alt, Hanja right Ctrl
+
+    int dynamic_resolution;
+    DispClientContext* disp;
+    int disp_ready;
+    int has_pending_layout;
+    mrdp_layout pending_layout;
+    mrdp_layout sent_layout;
+
+    wClipboard* clipboard;          // what we offer the server (guarded by ClipboardLock)
+    CliprdrClientContext* cliprdr;
+    int clip_ready;                 // monitor ready received
+    UINT32 requested_format;        // remote format we asked for eagerly
+    int eager_pending;              // eager requests whose reply has not arrived
+
+    // File copy. The file context serves our files to the server and offers the
+    // server's files on the Mac pasteboard, downloading them on paste.
+    CliprdrFileContext* file;
+    UINT32 server_file_format;      // server id of FileGroupDescriptorW, 0 if none
+    int server_has_text;
+
+    // Synchronous format data fetch for a paste on the Mac (main thread).
+    pthread_mutex_t fetch_lock;
+    pthread_cond_t fetch_cond;
+    int fetch_waiting;
+    int fetch_done;
+    BYTE* fetch_data;
+    UINT32 fetch_len;
+    BYTE* fetch_result;             // handed to the file context; kept until the next fetch
 };
 
 static mrdp_session* session_of(rdpContext* context) {
@@ -73,13 +137,609 @@ static BOOL mrdp_desktop_resize(rdpContext* context) {
     return ok;
 }
 
+// MARK: - Pointer
+
+static BOOL mrdp_pointer_new(rdpContext* context, rdpPointer* pointer) {
+    mrdp_pointer* p = (mrdp_pointer*)pointer;
+    size_t size = 4ull * pointer->width * pointer->height;
+    p->bgra = calloc(1, size ? size : 4);
+    if (!p->bgra) return FALSE;
+    if (size == 0) return TRUE;
+    return freerdp_image_copy_from_pointer_data(
+        p->bgra, PIXEL_FORMAT_BGRA32, 0, 0, 0, pointer->width, pointer->height,
+        pointer->xorMaskData, pointer->lengthXorMask, pointer->andMaskData,
+        pointer->lengthAndMask, pointer->xorBpp, context->gdi ? &context->gdi->palette : NULL);
+}
+
+static void mrdp_pointer_free(rdpContext* context, rdpPointer* pointer) {
+    WINPR_UNUSED(context);
+    mrdp_pointer* p = (mrdp_pointer*)pointer;
+    free(p->bgra);
+    p->bgra = NULL;
+}
+
+static void notify_cursor(rdpContext* context, mrdp_cursor_kind kind, const mrdp_pointer* p) {
+    mrdp_session* s = session_of(context);
+    if (!s->cb.on_cursor) return;
+    if (kind == MRDP_CURSOR_IMAGE && p && p->bgra && p->pointer.width && p->pointer.height) {
+        s->cb.on_cursor(s->cb.userdata, kind, p->bgra, p->pointer.width, p->pointer.height,
+                        p->pointer.xPos, p->pointer.yPos);
+    } else {
+        s->cb.on_cursor(s->cb.userdata, kind == MRDP_CURSOR_IMAGE ? MRDP_CURSOR_HIDDEN : kind,
+                        NULL, 0, 0, 0, 0);
+    }
+}
+
+static BOOL mrdp_pointer_set(rdpContext* context, rdpPointer* pointer) {
+    notify_cursor(context, MRDP_CURSOR_IMAGE, (const mrdp_pointer*)pointer);
+    return TRUE;
+}
+
+static BOOL mrdp_pointer_set_null(rdpContext* context) {
+    notify_cursor(context, MRDP_CURSOR_HIDDEN, NULL);
+    return TRUE;
+}
+
+static BOOL mrdp_pointer_set_default(rdpContext* context) {
+    notify_cursor(context, MRDP_CURSOR_DEFAULT, NULL);
+    return TRUE;
+}
+
+static BOOL mrdp_pointer_set_position(rdpContext* context, UINT32 x, UINT32 y) {
+    // Warping the local pointer would fight the user; ignore server moves.
+    WINPR_UNUSED(context);
+    WINPR_UNUSED(x);
+    WINPR_UNUSED(y);
+    return TRUE;
+}
+
+static void mrdp_register_pointer(rdpContext* context) {
+    rdpPointer pointer = { 0 };
+    pointer.size = sizeof(mrdp_pointer);
+    pointer.New = mrdp_pointer_new;
+    pointer.Free = mrdp_pointer_free;
+    pointer.Set = mrdp_pointer_set;
+    pointer.SetNull = mrdp_pointer_set_null;
+    pointer.SetDefault = mrdp_pointer_set_default;
+    pointer.SetPosition = mrdp_pointer_set_position;
+    graphics_register_pointer(context->graphics, &pointer);
+}
+
+// MARK: - Display control (dynamic resolution)
+
+static int layout_equal(const mrdp_layout* a, const mrdp_layout* b) {
+    return a->width == b->width && a->height == b->height &&
+           a->desktop_scale == b->desktop_scale && a->device_scale == b->device_scale;
+}
+
+// Caller holds chan_lock.
+static void send_pending_layout(mrdp_session* s) {
+    if (!s->disp || !s->disp_ready || !s->has_pending_layout || !s->connected) return;
+    if (layout_equal(&s->pending_layout, &s->sent_layout)) return;
+
+    const mrdp_layout* l = &s->pending_layout;
+    DISPLAY_CONTROL_MONITOR_LAYOUT layout = { 0 };
+    layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
+    layout.Width = l->width;
+    layout.Height = l->height;
+    layout.Orientation = ORIENTATION_LANDSCAPE;
+    layout.DesktopScaleFactor = l->desktop_scale ? l->desktop_scale : 100;
+    layout.DeviceScaleFactor = l->device_scale ? l->device_scale : 100;
+    // Physical size in mm at ~96 DPI * scale; servers only use it for DPI hints.
+    layout.PhysicalWidth = (UINT32)((double)l->width * 25.4 / 96.0 * 100.0 / layout.DesktopScaleFactor);
+    layout.PhysicalHeight = (UINT32)((double)l->height * 25.4 / 96.0 * 100.0 / layout.DesktopScaleFactor);
+
+    if (s->disp->SendMonitorLayout(s->disp, 1, &layout) == CHANNEL_RC_OK)
+        s->sent_layout = *l;
+}
+
+static UINT mrdp_disp_caps(DispClientContext* disp, UINT32 max_monitors, UINT32 factor_a,
+                           UINT32 factor_b) {
+    WINPR_UNUSED(max_monitors);
+    WINPR_UNUSED(factor_a);
+    WINPR_UNUSED(factor_b);
+    mrdp_session* s = disp->custom;
+    if (!s) return CHANNEL_RC_OK;
+    pthread_mutex_lock(&s->chan_lock);
+    s->disp_ready = 1;
+    send_pending_layout(s);
+    pthread_mutex_unlock(&s->chan_lock);
+    return CHANNEL_RC_OK;
+}
+
+int mrdp_request_resize(mrdp_session* s, uint32_t width, uint32_t height, uint32_t desktop_scale,
+                        uint32_t device_scale) {
+    if (!s || !s->dynamic_resolution) return 0;
+    if (width < DISPLAY_CONTROL_MIN_MONITOR_WIDTH) width = DISPLAY_CONTROL_MIN_MONITOR_WIDTH;
+    if (height < DISPLAY_CONTROL_MIN_MONITOR_HEIGHT) height = DISPLAY_CONTROL_MIN_MONITOR_HEIGHT;
+    if (width > DISPLAY_CONTROL_MAX_MONITOR_WIDTH) width = DISPLAY_CONTROL_MAX_MONITOR_WIDTH;
+    if (height > DISPLAY_CONTROL_MAX_MONITOR_HEIGHT) height = DISPLAY_CONTROL_MAX_MONITOR_HEIGHT;
+    width &= ~1u; // the protocol requires an even width
+
+    pthread_mutex_lock(&s->chan_lock);
+    s->pending_layout = (mrdp_layout){ width, height, desktop_scale, device_scale };
+    s->has_pending_layout = 1;
+    send_pending_layout(s);
+    pthread_mutex_unlock(&s->chan_lock);
+    return 1;
+}
+
+// MARK: - Clipboard
+
+static mrdp_session* clip_session(CliprdrClientContext* cliprdr) {
+    // The file context owns cliprdr->custom and keeps the session for us.
+    CliprdrFileContext* file = cliprdr ? cliprdr->custom : NULL;
+    return file ? cliprdr_file_context_get_context(file) : NULL;
+}
+
+static UINT clip_send_format_list(mrdp_session* s) {
+    // Caller holds chan_lock.
+    CliprdrClientContext* cliprdr = s->cliprdr;
+    if (!cliprdr || !s->clip_ready) return CHANNEL_RC_OK;
+
+    UINT32* ids = NULL;
+    ClipboardLock(s->clipboard);
+    UINT32 count = ClipboardGetFormatIds(s->clipboard, &ids);
+    UINT32 file_id = ClipboardGetFormatId(s->clipboard, FORMAT_FILE_LIST);
+    ClipboardUnlock(s->clipboard);
+
+    // Offer the standard formats winpr synthesises (text, DIB) and the file
+    // list; the MIME names it uses internally mean nothing to Windows.
+    CLIPRDR_FORMAT* formats = calloc(count ? count : 1, sizeof(CLIPRDR_FORMAT));
+    UINT32 n = 0;
+    for (UINT32 i = 0; formats && i < count; i++) {
+        if (ids[i] != 0 && ids[i] <= CF_MAX) {
+            formats[n++].formatId = ids[i];
+        } else if (ids[i] == file_id && file_id != 0 &&
+                   cliprdr_file_context_current_flags(s->file) != 0) {
+            formats[n].formatId = ids[i];
+            formats[n++].formatName = (char*)FORMAT_FILE_LIST;
+        }
+    }
+    free(ids);
+    if (!formats) return CHANNEL_RC_NO_MEMORY;
+
+    UINT rc = cliprdr_file_context_notify_new_client_format_list(s->file);
+    if (rc == CHANNEL_RC_OK) {
+        CLIPRDR_FORMAT_LIST list = { 0 };
+        list.common.msgType = CB_FORMAT_LIST;
+        list.numFormats = n;
+        list.formats = formats;
+        rc = cliprdr->ClientFormatList(cliprdr, &list);
+    }
+    free(formats);
+    return rc;
+}
+
+static void clip_offer(mrdp_session* s) {
+    pthread_mutex_lock(&s->chan_lock);
+    (void)clip_send_format_list(s);
+    pthread_mutex_unlock(&s->chan_lock);
+}
+
+void mrdp_set_local_clipboard(mrdp_session* s, const char* utf8_text, const uint8_t* bmp,
+                              size_t bmp_length) {
+    if (!s || !s->clipboard) return;
+    ClipboardLock(s->clipboard);
+    (void)ClipboardEmpty(s->clipboard);
+    // wClipboard holds one source format and synthesises the rest, so text wins.
+    if (utf8_text && *utf8_text) {
+        UINT32 id = ClipboardRegisterFormat(s->clipboard, MIME_UTF8);
+        (void)ClipboardSetData(s->clipboard, id, utf8_text, (UINT32)strlen(utf8_text) + 1);
+    } else if (bmp && bmp_length > 0 && bmp_length < UINT32_MAX) {
+        UINT32 id = ClipboardRegisterFormat(s->clipboard, MIME_BMP);
+        (void)ClipboardSetData(s->clipboard, id, bmp, (UINT32)bmp_length);
+    }
+    ClipboardUnlock(s->clipboard);
+    clip_offer(s);
+}
+
+void mrdp_set_local_files(mrdp_session* s, const char* uri_list) {
+    if (!s || !s->clipboard) return;
+    size_t len = uri_list ? strlen(uri_list) : 0;
+    if (len == 0 || len >= UINT32_MAX) {
+        mrdp_set_local_clipboard(s, NULL, NULL, 0);
+        return;
+    }
+    ClipboardLock(s->clipboard);
+    (void)ClipboardEmpty(s->clipboard);
+    UINT32 id = ClipboardRegisterFormat(s->clipboard, MIME_URI_LIST);
+    (void)ClipboardSetData(s->clipboard, id, uri_list, (UINT32)len);
+    ClipboardUnlock(s->clipboard);
+    // Lets the file context answer the server's file contents requests.
+    (void)cliprdr_file_context_update_client_data(s->file, uri_list, len);
+    clip_offer(s);
+}
+
+static UINT clip_monitor_ready(CliprdrClientContext* cliprdr, const CLIPRDR_MONITOR_READY* ready) {
+    WINPR_UNUSED(ready);
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+
+    CLIPRDR_GENERAL_CAPABILITY_SET general = { 0 };
+    general.capabilitySetType = CB_CAPSTYPE_GENERAL;
+    general.capabilitySetLength = CB_CAPSTYPE_GENERAL_LEN;
+    general.version = CB_CAPS_VERSION_2;
+    general.generalFlags = CB_USE_LONG_FORMAT_NAMES | cliprdr_file_context_current_flags(s->file);
+    CLIPRDR_CAPABILITIES caps = { 0 };
+    caps.cCapabilitiesSets = 1;
+    caps.capabilitySets = (CLIPRDR_CAPABILITY_SET*)&general;
+    UINT rc = cliprdr->ClientCapabilities(cliprdr, &caps);
+    if (rc != CHANNEL_RC_OK) return rc;
+
+    pthread_mutex_lock(&s->chan_lock);
+    s->clip_ready = 1;
+    rc = clip_send_format_list(s);
+    pthread_mutex_unlock(&s->chan_lock);
+    return rc;
+}
+
+static UINT clip_server_capabilities(CliprdrClientContext* cliprdr,
+                                     const CLIPRDR_CAPABILITIES* caps) {
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+    // File copy is only used when the server's general flags allow streams.
+    (void)cliprdr_file_context_remote_set_flags(s->file, 0);
+    const BYTE* p = (const BYTE*)caps->capabilitySets;
+    for (UINT32 i = 0; p && i < caps->cCapabilitiesSets; i++) {
+        const CLIPRDR_CAPABILITY_SET* set = (const CLIPRDR_CAPABILITY_SET*)p;
+        if (set->capabilitySetType == CB_CAPSTYPE_GENERAL) {
+            const CLIPRDR_GENERAL_CAPABILITY_SET* general = (const CLIPRDR_GENERAL_CAPABILITY_SET*)set;
+            (void)cliprdr_file_context_remote_set_flags(s->file, general->generalFlags);
+            break;
+        }
+        if (set->capabilitySetLength == 0) break;
+        p += set->capabilitySetLength;
+    }
+    return CHANNEL_RC_OK;
+}
+
+static UINT clip_request(CliprdrClientContext* cliprdr, UINT32 format) {
+    CLIPRDR_FORMAT_DATA_REQUEST request = { 0 };
+    request.common.msgType = CB_FORMAT_DATA_REQUEST;
+    request.requestedFormatId = format;
+    return cliprdr->ClientFormatDataRequest(cliprdr, &request);
+}
+
+static UINT clip_server_format_list(CliprdrClientContext* cliprdr,
+                                    const CLIPRDR_FORMAT_LIST* list) {
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+
+    CLIPRDR_FORMAT_LIST_RESPONSE response = { 0 };
+    response.common.msgType = CB_FORMAT_LIST_RESPONSE;
+    response.common.msgFlags = CB_RESPONSE_OK;
+    UINT rc = cliprdr->ClientFormatListResponse(cliprdr, &response);
+    if (rc != CHANNEL_RC_OK) return rc;
+
+    UINT32 file_format = 0, wanted = 0;
+    int has_text = 0;
+    for (UINT32 i = 0; i < list->numFormats; i++) {
+        const CLIPRDR_FORMAT* f = &list->formats[i];
+        if (f->formatName && strcmp(f->formatName, FORMAT_FILE_LIST) == 0) file_format = f->formatId;
+        if (f->formatId == CF_UNICODETEXT) has_text = 1;
+        if (f->formatId == CF_UNICODETEXT) wanted = f->formatId;
+        else if (wanted != CF_UNICODETEXT &&
+                 (f->formatId == CF_DIB || (f->formatId == CF_DIBV5 && wanted != CF_DIB)))
+            wanted = f->formatId;
+    }
+    if (cliprdr_file_context_current_flags(s->file) == 0) file_format = 0;
+
+    pthread_mutex_lock(&s->fetch_lock);
+    s->server_file_format = file_format;
+    s->server_has_text = has_text;
+    pthread_mutex_unlock(&s->fetch_lock);
+
+    if (file_format) {
+        // Files are offered on the Mac and fetched only when pasted.
+        rc = cliprdr_file_context_notify_new_server_format_list(s->file);
+        if (rc != CHANNEL_RC_OK) return rc;
+        if (s->cb.on_remote_clipboard)
+            s->cb.on_remote_clipboard(s->cb.userdata, MRDP_CLIP_FILES, NULL, 0);
+        return CHANNEL_RC_OK;
+    }
+
+    // Fetch eagerly: macOS has no cheap way to render on demand from a
+    // background network round trip. Text beats images.
+    if (!wanted) return CHANNEL_RC_OK;
+    pthread_mutex_lock(&s->fetch_lock);
+    s->requested_format = wanted;
+    s->eager_pending++;
+    pthread_mutex_unlock(&s->fetch_lock);
+    rc = clip_request(cliprdr, wanted);
+    if (rc != CHANNEL_RC_OK) {
+        pthread_mutex_lock(&s->fetch_lock);
+        s->eager_pending--;
+        pthread_mutex_unlock(&s->fetch_lock);
+    }
+    return rc;
+}
+
+static UINT clip_server_format_list_response(CliprdrClientContext* cliprdr,
+                                             const CLIPRDR_FORMAT_LIST_RESPONSE* response) {
+    WINPR_UNUSED(cliprdr);
+    WINPR_UNUSED(response);
+    return CHANNEL_RC_OK;
+}
+
+// macOS file names are usually decomposed (NFD); Windows shows decomposed
+// Hangul as separate jamo, so send composed (NFC) names.
+static void clip_compose_name(WCHAR* name, size_t capacity) {
+    CFIndex len = 0;
+    while ((size_t)len < capacity && name[len]) len++;
+    CFMutableStringRef str = CFStringCreateMutable(kCFAllocatorDefault, 0);
+    if (!str) return;
+    CFStringAppendCharacters(str, (const UniChar*)name, len);
+    CFStringNormalize(str, kCFStringNormalizationFormC);
+    CFIndex composed = CFStringGetLength(str);
+    if ((size_t)composed < capacity) {
+        CFStringGetCharacters(str, CFRangeMake(0, composed), (UniChar*)name);
+        name[composed] = 0;
+    }
+    CFRelease(str);
+}
+
+static UINT clip_server_format_data_request(CliprdrClientContext* cliprdr,
+                                            const CLIPRDR_FORMAT_DATA_REQUEST* request) {
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+    UINT32 size = 0;
+    ClipboardLock(s->clipboard);
+    UINT32 file_id = ClipboardGetFormatId(s->clipboard, FORMAT_FILE_LIST);
+    BYTE* data = ClipboardGetData(s->clipboard, request->requestedFormatId, &size);
+    ClipboardUnlock(s->clipboard);
+
+    // winpr returns FILEDESCRIPTORW structs; the wire format is a packed list.
+    if (data && file_id != 0 && request->requestedFormatId == file_id) {
+        FILEDESCRIPTORW* descriptors = (FILEDESCRIPTORW*)data;
+        for (UINT32 i = 0; i < size / sizeof(FILEDESCRIPTORW); i++)
+            clip_compose_name(descriptors[i].cFileName, ARRAYSIZE(descriptors[i].cFileName));
+        BYTE* packed = NULL;
+        UINT32 packed_size = 0;
+        UINT err = cliprdr_serialize_file_list_ex(
+            cliprdr_file_context_remote_get_flags(s->file), (const FILEDESCRIPTORW*)data,
+            size / sizeof(FILEDESCRIPTORW), &packed, &packed_size);
+        free(data);
+        data = err ? NULL : packed;
+        size = err ? 0 : packed_size;
+        if (err) free(packed);
+    }
+
+    CLIPRDR_FORMAT_DATA_RESPONSE response = { 0 };
+    response.common.msgType = CB_FORMAT_DATA_RESPONSE;
+    if (data) {
+        response.common.msgFlags = CB_RESPONSE_OK;
+        response.common.dataLen = size;
+        response.requestedFormatData = data;
+    } else {
+        response.common.msgFlags = CB_RESPONSE_FAIL;
+    }
+    UINT rc = cliprdr->ClientFormatDataResponse(cliprdr, &response);
+    free(data);
+    return rc;
+}
+
+static void clip_deliver_eager(mrdp_session* s, UINT32 format,
+                               const CLIPRDR_FORMAT_DATA_RESPONSE* response) {
+    if (!format || (response->common.msgFlags & CB_RESPONSE_FAIL) || !s->cb.on_remote_clipboard)
+        return;
+
+    // Convert with a scratch wClipboard so the one we offer stays intact.
+    wClipboard* scratch = ClipboardCreate();
+    if (!scratch) return;
+
+    int text = format == CF_UNICODETEXT;
+    UINT32 target = ClipboardRegisterFormat(scratch, text ? MIME_UTF8 : MIME_BMP);
+    UINT32 size = 0;
+    BYTE* data = NULL;
+    if (ClipboardSetData(scratch, format, response->requestedFormatData, response->common.dataLen))
+        data = ClipboardGetData(scratch, target, &size);
+
+    if (data && size > 0) {
+        if (text) size = (UINT32)strnlen((const char*)data, size);
+        s->cb.on_remote_clipboard(s->cb.userdata, text ? MRDP_CLIP_TEXT : MRDP_CLIP_IMAGE_BMP,
+                                  data, size);
+    }
+    free(data);
+    ClipboardDestroy(scratch);
+}
+
+static UINT clip_server_format_data_response(CliprdrClientContext* cliprdr,
+                                             const CLIPRDR_FORMAT_DATA_RESPONSE* response) {
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s) return CHANNEL_RC_OK;
+
+    // Replies come in request order: eager requests were sent first.
+    pthread_mutex_lock(&s->fetch_lock);
+    if (s->eager_pending > 0) {
+        s->eager_pending--;
+        UINT32 format = s->eager_pending == 0 ? s->requested_format : 0;
+        pthread_mutex_unlock(&s->fetch_lock);
+        clip_deliver_eager(s, format, response);
+        return CHANNEL_RC_OK;
+    }
+    if (s->fetch_waiting && !s->fetch_done) {
+        int ok = !(response->common.msgFlags & CB_RESPONSE_FAIL) && response->requestedFormatData &&
+                 response->common.dataLen > 0;
+        if (ok && (s->fetch_data = malloc(response->common.dataLen))) {
+            memcpy(s->fetch_data, response->requestedFormatData, response->common.dataLen);
+            s->fetch_len = response->common.dataLen;
+        }
+        s->fetch_done = 1;
+        pthread_cond_broadcast(&s->fetch_cond);
+    }
+    pthread_mutex_unlock(&s->fetch_lock);
+    return CHANNEL_RC_OK;
+}
+
+// Fetches one server format while the main thread waits (a paste on the Mac).
+// Returns malloc'd data or NULL.
+static BYTE* clip_fetch(mrdp_session* s, UINT32 format, UINT32* len) {
+    *len = 0;
+    pthread_mutex_lock(&s->fetch_lock);
+    if (s->fetch_waiting) {           // a paste is already waiting
+        pthread_mutex_unlock(&s->fetch_lock);
+        return NULL;
+    }
+    s->fetch_waiting = 1;
+    s->fetch_done = 0;
+    s->fetch_data = NULL;
+    s->fetch_len = 0;
+    pthread_mutex_unlock(&s->fetch_lock);
+
+    pthread_mutex_lock(&s->chan_lock);
+    UINT rc = s->cliprdr && s->clip_ready ? clip_request(s->cliprdr, format) : ERROR_INVALID_STATE;
+    pthread_mutex_unlock(&s->chan_lock);
+
+    pthread_mutex_lock(&s->fetch_lock);
+    if (rc == CHANNEL_RC_OK) {
+        struct timeval now;
+        gettimeofday(&now, NULL);
+        struct timespec deadline = { now.tv_sec + MRDP_FETCH_TIMEOUT_SEC, now.tv_usec * 1000 };
+        while (!s->fetch_done && s->connected) {
+            if (pthread_cond_timedwait(&s->fetch_cond, &s->fetch_lock, &deadline) == ETIMEDOUT)
+                break;
+        }
+    }
+    BYTE* data = s->fetch_done ? s->fetch_data : NULL;
+    *len = data ? s->fetch_len : 0;
+    if (!s->fetch_done) free(s->fetch_data);   // never set, but keep it symmetric
+    s->fetch_data = NULL;
+    s->fetch_len = 0;
+    s->fetch_waiting = 0;
+    pthread_mutex_unlock(&s->fetch_lock);
+    return data;
+}
+
+// cliprdr_file_context_data_fkt: the server data a Mac application pastes.
+static const void* clip_fetch_for_paste(void* userdata, const char* mime, size_t* size) {
+    mrdp_session* s = userdata;
+    *size = 0;
+    if (!s || !mime) return NULL;
+
+    pthread_mutex_lock(&s->fetch_lock);
+    UINT32 file_format = s->server_file_format;
+    pthread_mutex_unlock(&s->fetch_lock);
+
+    int is_files = strcmp(mime, FORMAT_FILE_LIST) == 0;
+    int is_text = strncmp(mime, "text/", 5) == 0;
+    UINT32 format = is_files ? file_format : (is_text ? CF_UNICODETEXT : 0);
+    if (!format) return NULL;
+
+    UINT32 len = 0;
+    BYTE* data = clip_fetch(s, format, &len);
+    if (data && is_text) {
+        // CF_UNICODETEXT is UTF-16LE; Mac text is UTF-8.
+        size_t utf8_len = 0;
+        char* utf8 = ConvertWCharNToUtf8Alloc((const WCHAR*)data, len / sizeof(WCHAR), &utf8_len);
+        free(data);
+        data = (BYTE*)utf8;
+        len = utf8 ? (UINT32)strnlen(utf8, utf8_len) : 0;
+    }
+    free(s->fetch_result);
+    s->fetch_result = data;
+    *size = data ? len : 0;
+    return data;
+}
+
+int mrdp_offer_remote_files(mrdp_session* s) {
+    if (!s || !s->file) return 0;
+    pthread_mutex_lock(&s->fetch_lock);
+    int has_files = s->server_file_format != 0;
+    int has_text = s->server_has_text;
+    pthread_mutex_unlock(&s->fetch_lock);
+    if (!has_files) return 0;
+
+    const char* mimes[2] = { MIME_URI_LIST, MIME_UTF8 };
+    return cliprdr_file_context_set_local_clipboard_data(s->file, clip_fetch_for_paste, s, mimes,
+                                                         has_text ? 2 : 1)
+               ? 1
+               : 0;
+}
+
+static void clip_init(mrdp_session* s, CliprdrClientContext* cliprdr) {
+    cliprdr->MonitorReady = clip_monitor_ready;
+    cliprdr->ServerCapabilities = clip_server_capabilities;
+    cliprdr->ServerFormatList = clip_server_format_list;
+    cliprdr->ServerFormatListResponse = clip_server_format_list_response;
+    cliprdr->ServerFormatDataRequest = clip_server_format_data_request;
+    cliprdr->ServerFormatDataResponse = clip_server_format_data_response;
+    // Sets cliprdr->custom and the file contents / lock handlers.
+    (void)cliprdr_file_context_init(s->file, cliprdr);
+    pthread_mutex_lock(&s->chan_lock);
+    s->cliprdr = cliprdr;
+    s->clip_ready = 0;
+    pthread_mutex_unlock(&s->chan_lock);
+}
+
+static void clip_wake_fetch(mrdp_session* s) {
+    pthread_mutex_lock(&s->fetch_lock);
+    s->server_file_format = 0;
+    s->eager_pending = 0;
+    pthread_cond_broadcast(&s->fetch_cond);
+    pthread_mutex_unlock(&s->fetch_lock);
+}
+
+// MARK: - Channels
+
+static void mrdp_on_channel_connected(void* ctx, const ChannelConnectedEventArgs* e) {
+    rdpContext* context = ctx;
+    mrdp_session* s = session_of(context);
+
+    if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        clip_init(s, (CliprdrClientContext*)e->pInterface);
+    } else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0) {
+        DispClientContext* disp = (DispClientContext*)e->pInterface;
+        disp->custom = s;
+        disp->DisplayControlCaps = mrdp_disp_caps;
+        pthread_mutex_lock(&s->chan_lock);
+        s->disp = disp;
+        s->disp_ready = 0;
+        pthread_mutex_unlock(&s->chan_lock);
+    } else {
+        // Graphics pipeline, video, etc. are wired to gdi by the common handler.
+        freerdp_client_OnChannelConnectedEventHandler(ctx, e);
+    }
+}
+
+static void mrdp_on_channel_disconnected(void* ctx, const ChannelDisconnectedEventArgs* e) {
+    rdpContext* context = ctx;
+    mrdp_session* s = session_of(context);
+
+    if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0) {
+        pthread_mutex_lock(&s->chan_lock);
+        s->cliprdr = NULL;
+        s->clip_ready = 0;
+        pthread_mutex_unlock(&s->chan_lock);
+        clip_wake_fetch(s);
+        CliprdrClientContext* cliprdr = (CliprdrClientContext*)e->pInterface;
+        if (cliprdr) {
+            (void)cliprdr_file_context_uninit(s->file, cliprdr);
+            cliprdr->custom = NULL;
+        }
+    } else if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0) {
+        pthread_mutex_lock(&s->chan_lock);
+        s->disp = NULL;
+        s->disp_ready = 0;
+        pthread_mutex_unlock(&s->chan_lock);
+        if (e->pInterface) ((DispClientContext*)e->pInterface)->custom = NULL;
+    } else {
+        freerdp_client_OnChannelDisconnectedEventHandler(ctx, e);
+    }
+}
+
 // MARK: - Connection lifecycle
 
 static BOOL mrdp_pre_connect(freerdp* instance) {
-    rdpSettings* settings = instance->context->settings;
+    rdpContext* context = instance->context;
+    rdpSettings* settings = context->settings;
     if (!freerdp_settings_set_uint32(settings, FreeRDP_OsMajorType, OSMAJORTYPE_MACINTOSH))
         return FALSE;
     if (!freerdp_settings_set_uint32(settings, FreeRDP_OsMinorType, OSMINORTYPE_UNSPECIFIED))
+        return FALSE;
+    if (PubSub_SubscribeChannelConnected(context->pubSub, mrdp_on_channel_connected) < 0)
+        return FALSE;
+    if (PubSub_SubscribeChannelDisconnected(context->pubSub, mrdp_on_channel_disconnected) < 0)
         return FALSE;
     return TRUE;
 }
@@ -96,6 +756,7 @@ static BOOL mrdp_post_connect(freerdp* instance) {
     context->update->BeginPaint = mrdp_begin_paint;
     context->update->EndPaint = mrdp_end_paint;
     context->update->DesktopResize = mrdp_desktop_resize;
+    mrdp_register_pointer(context);
 
     s->connected = 1;
     if (s->cb.on_connected)
@@ -104,8 +765,11 @@ static BOOL mrdp_post_connect(freerdp* instance) {
 }
 
 static void mrdp_post_disconnect(freerdp* instance) {
-    mrdp_session* s = session_of(instance->context);
+    rdpContext* context = instance->context;
+    mrdp_session* s = session_of(context);
     s->connected = 0;
+    PubSub_UnsubscribeChannelConnected(context->pubSub, mrdp_on_channel_connected);
+    PubSub_UnsubscribeChannelDisconnected(context->pubSub, mrdp_on_channel_disconnected);
     pthread_mutex_lock(&s->frame_lock);
     gdi_free(instance);
     pthread_mutex_unlock(&s->frame_lock);
@@ -217,22 +881,58 @@ static BOOL apply_config(rdpSettings* settings, const mrdp_config* c) {
                                       c->color_depth ? c->color_depth : 32);
     if (c->keyboard_layout)
         ok &= freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, c->keyboard_layout);
+    // Korean layouts: report a Korean 101-key Type 3 keyboard (type 8, subtype 3),
+    // where right Alt (E0 38) is Han/Eng and right Ctrl (E0 1D) is Hanja. The
+    // dedicated 103-key scancodes (0x72/0x71) map to nothing in kbdkor.
+    // FreeRDP only does the equivalent for Japanese.
+    if ((c->keyboard_layout & 0xFFFF) == 0x0412) {
+        ok &= freerdp_settings_set_uint32(settings, FreeRDP_KeyboardType, WINPR_KBD_TYPE_KOREAN);
+        ok &= freerdp_settings_set_uint32(settings, FreeRDP_KeyboardSubType, 3);
+        ok &= freerdp_settings_set_uint32(settings, FreeRDP_KeyboardFunctionKey, 12);
+    }
 
     ok &= freerdp_settings_set_bool(settings, FreeRDP_ConsoleSession, c->console_session != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_NlaSecurity, c->use_nla != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_IgnoreCertificate, c->ignore_certificate != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_SmartSizing, c->smart_sizing != 0);
 
-    // Static/dynamic virtual channels are not wired up yet, so keep the session
-    // on the legacy bitmap path that gdi renders without extra plumbing.
-    ok &= freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, FALSE);
-    // Surface-bits codecs gdi decodes itself; RemoteFX needs a 32bpp session.
+    // Graphics pipeline (RDP 8+) with H.264/AVC444 and progressive RemoteFX;
+    // it needs a 32bpp session. Older servers fall back to the bitmap codecs.
+    const BOOL truecolor = freerdp_settings_get_uint32(settings, FreeRDP_ColorDepth) == 32;
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_GfxH264, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_GfxProgressive, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_GfxProgressiveV2, truecolor);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_NSCodec, TRUE);
-    ok &= freerdp_settings_set_bool(settings, FreeRDP_RemoteFxCodec,
-                                    freerdp_settings_get_uint32(settings, FreeRDP_ColorDepth) == 32);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_RemoteFxCodec, truecolor);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_FrameMarkerCommandEnabled, TRUE);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_SurfaceFrameMarkerEnabled, TRUE);
+
+    // Large (up to 384x384) remote pointer shapes.
+    ok &= freerdp_settings_set_uint32(settings, FreeRDP_LargePointerFlag,
+                                      LARGE_POINTER_FLAG_96x96 | LARGE_POINTER_FLAG_384x384);
+
+    // Dynamic resolution and high-DPI scaling.
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl,
+                                    c->dynamic_resolution != 0);
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate,
+                                    c->dynamic_resolution != 0);
+    if (c->desktop_scale >= 100 && c->desktop_scale <= 500)
+        ok &= freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor, c->desktop_scale);
+    if (c->device_scale == 100 || c->device_scale == 140 || c->device_scale == 180)
+        ok &= freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor, c->device_scale);
+
+    // Channels below are loaded by freerdp_client_load_channels from these flags.
     ok &= freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, c->redirect_clipboard != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, c->audio_mode == 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_RemoteConsoleAudio, c->audio_mode == 1);
+    if (c->redirect_home_drive) {
+        const char* const params[] = { "drive", "Mac", "%" };
+        ok &= freerdp_client_add_device_channel(settings, ARRAYSIZE(params), params);
+        ok &= freerdp_settings_set_bool(settings, FreeRDP_DeviceRedirection, TRUE);
+    }
 
     ok &= freerdp_settings_set_bool(settings, FreeRDP_DisableWallpaper, c->disable_wallpaper != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_DisableThemes, c->disable_themes != 0);
@@ -273,6 +973,18 @@ mrdp_session* mrdp_session_new(const mrdp_config* config, const mrdp_callbacks* 
     if (!s) return NULL;
     s->cb = *callbacks;
     pthread_mutex_init(&s->frame_lock, NULL);
+    pthread_mutex_init(&s->chan_lock, NULL);
+    s->dynamic_resolution = config->dynamic_resolution != 0;
+    s->korean_keyboard = (config->keyboard_layout & 0xFFFF) == 0x0412;
+    s->sent_layout = (mrdp_layout){ config->width, config->height, config->desktop_scale,
+                                    config->device_scale };
+    pthread_mutex_init(&s->fetch_lock, NULL);
+    pthread_cond_init(&s->fetch_cond, NULL);
+    s->clipboard = ClipboardCreate();
+    if (!s->clipboard) goto fail;
+    s->file = cliprdr_file_context_new(s);
+    if (!s->file) goto fail;
+    (void)cliprdr_file_context_set_locally_available(s->file, TRUE);
 
     RDP_CLIENT_ENTRY_POINTS ep = { 0 };
     ep.Version = RDP_CLIENT_INTERFACE_VERSION;
@@ -289,7 +1001,12 @@ mrdp_session* mrdp_session_new(const mrdp_config* config, const mrdp_callbacks* 
 
 fail:
     if (s->context) freerdp_client_context_free(s->context);
+    if (s->file) cliprdr_file_context_free(s->file);
+    if (s->clipboard) ClipboardDestroy(s->clipboard);
     pthread_mutex_destroy(&s->frame_lock);
+    pthread_mutex_destroy(&s->chan_lock);
+    pthread_mutex_destroy(&s->fetch_lock);
+    pthread_cond_destroy(&s->fetch_cond);
     free(s);
     return NULL;
 }
@@ -323,8 +1040,18 @@ static void* mrdp_run(void* arg) {
     }
 
     UINT32 error = mrdp_reportable_error(freerdp_get_last_error(context));
-    freerdp_disconnect(instance);
+
+    // Stop main-thread calls from reaching channels that are about to go away.
+    pthread_mutex_lock(&s->chan_lock);
     s->connected = 0;
+    s->disp = NULL;
+    s->disp_ready = 0;
+    s->cliprdr = NULL;
+    s->clip_ready = 0;
+    pthread_mutex_unlock(&s->chan_lock);
+    clip_wake_fetch(s);
+
+    freerdp_disconnect(instance);
 
     if (s->cb.on_disconnected) {
         const char* message = error ? freerdp_get_last_error_string(error) : NULL;
@@ -349,7 +1076,13 @@ void mrdp_session_free(mrdp_session* s) {
     mrdp_session_stop(s);
     if (s->thread_started) pthread_join(s->thread, NULL);
     freerdp_client_context_free(s->context);
+    cliprdr_file_context_free(s->file);
+    ClipboardDestroy(s->clipboard);
+    free(s->fetch_result);
     pthread_mutex_destroy(&s->frame_lock);
+    pthread_mutex_destroy(&s->chan_lock);
+    pthread_mutex_destroy(&s->fetch_lock);
+    pthread_cond_destroy(&s->fetch_cond);
     free(s);
 }
 
@@ -410,9 +1143,9 @@ void mrdp_send_key(mrdp_session* s, uint16_t mac_keycode, int down, int repeat) 
     if (!s->connected) return;
     DWORD scancode;
     if (mac_keycode == MAC_KEYCODE_LANG1) {
-        scancode = RDP_SCANCODE_HANGUL;
+        scancode = s->korean_keyboard ? RDP_SCANCODE_RMENU : RDP_SCANCODE_HANGUL;
     } else if (mac_keycode == MAC_KEYCODE_LANG2) {
-        scancode = RDP_SCANCODE_HANJA;
+        scancode = s->korean_keyboard ? RDP_SCANCODE_RCONTROL : RDP_SCANCODE_HANJA;
     } else {
         DWORD vk = GetVirtualKeyCodeFromKeycode(mac_keycode, WINPR_KEYCODE_TYPE_APPLE);
         scancode = GetVirtualScanCodeFromVirtualKeyCode(vk, WINPR_KBD_TYPE_IBM_ENHANCED);
