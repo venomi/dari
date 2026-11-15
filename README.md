@@ -50,7 +50,7 @@ swift build                 # debug build
 - Remote pointer shapes where the server sends them
 - Clipboard text in both directions (UTF-8 with servers that support the extended clipboard, Latin-1 otherwise)
 - "View Only" sends no input
-- Speed settings per connection: Image Quality (Fast, Balanced, High: the JPEG quality of the Tight encoding), Encoding, Compression and Colors (256 colors sends the least data). mRemoteNG's default encoding value, Hextile, is treated as Automatic. Image Quality is saved in this app's own `VNCImageQuality` attribute, which mRemoteNG on Windows drops when it saves the file
+- Speed settings per connection: Image Quality (Fast, Balanced, High: the JPEG quality of the Tight encoding), Encoding, Compression and Colors (Thousands halves the data with little visible loss; 256 colors sends the least). mRemoteNG's default encoding value, Hextile, is treated as Automatic. Image Quality and Thousands of colors are saved in this app's own `VNCImageQuality` and `VNC16BitColor` attributes, which mRemoteNG on Windows drops when it saves the file
 - Keyboard: for a Mac, ⌘ and ⌥ are the remote Command and Option keys. For other servers ⌘ acts as Ctrl in shortcuts (⌘C sends Ctrl+C) and as the Super key when tapped alone, right ⌘ tapped alone sends Han/Eng, and ⌥ is Alt. Text is composed by the remote computer's input method
 
 ## Known limitations

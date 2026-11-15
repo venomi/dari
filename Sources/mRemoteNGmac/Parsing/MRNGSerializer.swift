@@ -124,8 +124,11 @@ final class MRNGSerializer {
         el.addAttribute(attr("VNCProxyPort", String(node.vncProxyPort)))
         el.addAttribute(attr("VNCCompression", node.vncCompression.rawValue))
         el.addAttribute(attr("VNCEncoding", node.vncEncoding.rawValue))
-        el.addAttribute(attr("VNCColors", node.vncColors.rawValue))
-        // This app's own attribute; only written when it differs from the default.
+        el.addAttribute(attr("VNCColors", node.vncColors.fileValue))
+        // This app's own attributes; only written when they differ from the default.
+        if node.vncColors == .Col16Bit {
+            el.addAttribute(attr("VNC16BitColor", "True"))
+        }
         if node.vncImageQuality != .High {
             el.addAttribute(attr("VNCImageQuality", node.vncImageQuality.rawValue))
         }

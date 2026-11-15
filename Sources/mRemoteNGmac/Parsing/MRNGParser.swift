@@ -196,8 +196,11 @@ final class MRNGParser: NSObject {
         node.vncProxyPort = intAttr(element, "VNCProxyPort") ?? 0
         node.vncCompression = VNCCompression(rawValue: element.attribute(forName: "VNCCompression")?.stringValue ?? "") ?? .CompNone
         node.vncEncoding = VNCEncoding(rawValue: element.attribute(forName: "VNCEncoding")?.stringValue ?? "") ?? .EncHextile
-        node.vncColors = VNCColors(rawValue: element.attribute(forName: "VNCColors")?.stringValue ?? "") ?? .ColNormal
-        // This app's own attribute; mRemoteNG on Windows does not know it.
+        node.vncColors = element.attribute(forName: "VNCColors")?.stringValue == "Col8Bit" ? .Col8Bit : .ColNormal
+        // This app's own attributes; mRemoteNG on Windows does not know them.
+        if node.vncColors == .ColNormal && boolAttr(element, "VNC16BitColor") == true {
+            node.vncColors = .Col16Bit
+        }
         node.vncImageQuality = VNCImageQuality(rawValue: element.attribute(forName: "VNCImageQuality")?.stringValue ?? "") ?? .High
 
         // SSH

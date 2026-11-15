@@ -315,6 +315,7 @@ struct ConnectionEditView: View {
             Picker("Colors", selection: $draft.vncColors) {
                 ForEach(VNCColors.allCases) { Text($0.title).tag($0) }
             }
+            .help("Fewer colors send less data. Thousands halves it with little visible loss.")
         }
     }
 

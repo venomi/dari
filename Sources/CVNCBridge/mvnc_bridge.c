@@ -31,7 +31,7 @@ struct mvnc_session {
     char* encodings;
     int compress_level;
     int jpeg_quality;
-    int eight_bit;
+    int raw_bytes;                 // bytes per pixel the server sends: 4, 2 or 1
 
     pthread_t thread;
     int thread_started;
@@ -41,9 +41,11 @@ struct mvnc_session {
     int first_update_done;         // session thread only
     int wake[2];                   // pipe that interrupts the session thread's poll
 
-    pthread_mutex_t frame_lock;    // guards frame, raw, width, height
+    pthread_mutex_t frame_lock;    // guards frame, raw, width, height, dirty
     uint8_t* frame;                // BGRX32, what the view draws
-    uint8_t* raw;                  // 256-colour sessions decode here; expanded into frame
+    uint8_t* raw;                  // reduced-colour sessions decode here; expanded into frame
+    // Region of raw not yet expanded into frame (x1 > x0 when there is one).
+    uint32_t dirty_x0, dirty_y0, dirty_x1, dirty_y1;
     uint32_t width, height;
 
     pthread_mutex_t queue_lock;    // guards events and the pending clipboard
@@ -72,8 +74,9 @@ static void capture_log(const char* format, ...) {
     if (length > 0) memcpy(last_log, line, length + 1);
 }
 
-// BGR233 pixel → BGRX32 (as a little-endian word), for 256-colour sessions.
-static uint32_t bgr233_table[256];
+// Reduced-colour pixel → BGRX32 (as a little-endian word).
+static uint32_t bgr233_table[256];     // 256 colours
+static uint32_t rgb565_table[65536];   // 65536 colours
 
 static void install_globals(void) {
     rfbClientLog = capture_log;
@@ -83,6 +86,12 @@ static void install_globals(void) {
         uint32_t g = ((v >> 3) & 7) * 255 / 7;
         uint32_t b = ((v >> 6) & 3) * 255 / 3;
         bgr233_table[v] = (r << 16) | (g << 8) | b;
+    }
+    for (uint32_t v = 0; v < 65536; v++) {
+        uint32_t r = (v >> 11) * 255 / 31;
+        uint32_t g = ((v >> 5) & 63) * 255 / 63;
+        uint32_t b = (v & 31) * 255 / 31;
+        rgb565_table[v] = (r << 16) | (g << 8) | b;
     }
 }
 
@@ -102,8 +111,9 @@ static rfbBool on_malloc_frame_buffer(rfbClient* client) {
     mvnc_session* s = session_of(client);
     size_t pixels = (size_t)client->width * (size_t)client->height;
     uint8_t* frame = pixels > 0 ? calloc(pixels, 4) : NULL;
-    uint8_t* raw = pixels > 0 && s->eight_bit ? calloc(pixels, 1) : NULL;
-    if (!frame || (s->eight_bit && !raw)) {
+    int reduced = s->raw_bytes != 4;
+    uint8_t* raw = pixels > 0 && reduced ? calloc(pixels, (size_t)s->raw_bytes) : NULL;
+    if (!frame || (reduced && !raw)) {
         free(frame);
         free(raw);
         frame = raw = NULL;
@@ -116,6 +126,7 @@ static rfbBool on_malloc_frame_buffer(rfbClient* client) {
     s->raw = raw;
     s->width = frame ? (uint32_t)client->width : 0;
     s->height = frame ? (uint32_t)client->height : 0;
+    s->dirty_x0 = s->dirty_y0 = s->dirty_x1 = s->dirty_y1 = 0;
     client->frameBuffer = raw ? raw : frame;
     pthread_mutex_unlock(&s->frame_lock);
 
@@ -127,8 +138,25 @@ static rfbBool on_malloc_frame_buffer(rfbClient* client) {
 }
 
 static void on_frame_buffer_update(rfbClient* client, int x, int y, int w, int h) {
-    (void)x; (void)y; (void)w; (void)h;
     mvnc_session* s = session_of(client);
+    if (s->raw_bytes != 4 && w > 0 && h > 0) {
+        pthread_mutex_lock(&s->frame_lock);
+        uint32_t x0 = (uint32_t)(x < 0 ? 0 : x), y0 = (uint32_t)(y < 0 ? 0 : y);
+        uint32_t x1 = (uint32_t)(x + w), y1 = (uint32_t)(y + h);
+        if (x1 > s->width) x1 = s->width;
+        if (y1 > s->height) y1 = s->height;
+        if (x0 < x1 && y0 < y1) {
+            if (s->dirty_x1 <= s->dirty_x0) {
+                s->dirty_x0 = x0; s->dirty_y0 = y0; s->dirty_x1 = x1; s->dirty_y1 = y1;
+            } else {
+                if (x0 < s->dirty_x0) s->dirty_x0 = x0;
+                if (y0 < s->dirty_y0) s->dirty_y0 = y0;
+                if (x1 > s->dirty_x1) s->dirty_x1 = x1;
+                if (y1 > s->dirty_y1) s->dirty_y1 = y1;
+            }
+        }
+        pthread_mutex_unlock(&s->frame_lock);
+    }
     if (s->cb.on_invalidate) s->cb.on_invalidate(s->cb.userdata);
 }
 
@@ -182,8 +210,8 @@ static void on_cursor_shape(rfbClient* client, int hot_x, int hot_y, int width, 
                             int bytes_per_pixel) {
     mvnc_session* s = session_of(client);
     if (!s->cb.on_cursor) return;
-    if (width <= 0 || height <= 0 || (bytes_per_pixel != 4 && bytes_per_pixel != 1) ||
-        !client->rcSource || !client->rcMask) {
+    if (width <= 0 || height <= 0 || !client->rcSource || !client->rcMask ||
+        (bytes_per_pixel != 4 && bytes_per_pixel != 2 && bytes_per_pixel != 1)) {
         s->cb.on_cursor(s->cb.userdata, NULL, 0, 0, 0, 0);
         return;
     }
@@ -194,6 +222,10 @@ static void on_cursor_shape(rfbClient* client, int hot_x, int hot_y, int width, 
     for (size_t i = 0; i < count; i++) {
         if (bytes_per_pixel == 4) {
             memcpy(bgra + i * 4, client->rcSource + i * 4, 3);
+        } else if (bytes_per_pixel == 2) {
+            uint16_t pixel;
+            memcpy(&pixel, client->rcSource + i * 2, 2);
+            memcpy(bgra + i * 4, &rgb565_table[pixel], 3);
         } else {
             memcpy(bgra + i * 4, &bgr233_table[client->rcSource[i]], 3);
         }
@@ -284,7 +316,17 @@ static void* session_main(void* arg) {
         if (s->cb.on_disconnected) s->cb.on_disconnected(s->cb.userdata, "Out of memory");
         return NULL;
     }
-    if (s->eight_bit) {
+    if (s->raw_bytes == 2) {
+        // RGB565.
+        client->format.bitsPerPixel = 16;
+        client->format.depth = 16;
+        client->format.redMax = 31;
+        client->format.greenMax = 63;
+        client->format.blueMax = 31;
+        client->format.redShift = 11;
+        client->format.greenShift = 5;
+        client->format.blueShift = 0;
+    } else if (s->raw_bytes == 1) {
         // BGR233, the usual 256-colour VNC format.
         client->format.bitsPerPixel = 8;
         client->format.depth = 8;
@@ -386,7 +428,7 @@ mvnc_session* mvnc_session_new(const mvnc_config* config, const mvnc_callbacks* 
     s->encodings = config->encodings && config->encodings[0] ? strdup(config->encodings) : NULL;
     s->compress_level = config->compress_level;
     s->jpeg_quality = config->jpeg_quality >= 0 && config->jpeg_quality <= 9 ? config->jpeg_quality : 8;
-    s->eight_bit = config->eight_bit_color;
+    s->raw_bytes = config->color_depth == 16 ? 2 : (config->color_depth == 8 ? 1 : 4);
     if (!s->host || pipe(s->wake) != 0) {
         free(s->encodings);
         free(s->host);
@@ -439,10 +481,20 @@ const uint8_t* mvnc_lock_frame(mvnc_session* s, uint32_t* width, uint32_t* heigh
     if (width) *width = s->width;
     if (height) *height = s->height;
     if (stride) *stride = s->width * 4;
-    if (s->raw && s->frame) {
-        size_t pixels = (size_t)s->width * s->height;
-        uint32_t* out = (uint32_t*)s->frame;
-        for (size_t i = 0; i < pixels; i++) out[i] = bgr233_table[s->raw[i]];
+    if (s->raw && s->frame && s->dirty_x1 > s->dirty_x0) {
+        // Expand what changed since the last call.
+        for (uint32_t y = s->dirty_y0; y < s->dirty_y1; y++) {
+            size_t row = (size_t)y * s->width;
+            uint32_t* out = (uint32_t*)s->frame + row;
+            if (s->raw_bytes == 2) {
+                const uint16_t* in = (const uint16_t*)s->raw + row;
+                for (uint32_t x = s->dirty_x0; x < s->dirty_x1; x++) out[x] = rgb565_table[in[x]];
+            } else {
+                const uint8_t* in = s->raw + row;
+                for (uint32_t x = s->dirty_x0; x < s->dirty_x1; x++) out[x] = bgr233_table[in[x]];
+            }
+        }
+        s->dirty_x0 = s->dirty_y0 = s->dirty_x1 = s->dirty_y1 = 0;
     }
     return s->frame;
 }

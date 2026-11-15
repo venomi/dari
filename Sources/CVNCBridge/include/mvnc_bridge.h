@@ -53,7 +53,7 @@ typedef struct {
     const char* encodings;         // LibVNCClient names, preferred first; NULL = automatic
     int compress_level;            // 0-9, or -1 for the default
     int jpeg_quality;              // 0-9, for the Tight encoding
-    int eight_bit_color;           // ask for 256 colours instead of true colour
+    int color_depth;               // 32 (true colour), 16 (65536 colours) or 8 (256 colours)
 } mvnc_config;
 
 mvnc_session* mvnc_session_new(const mvnc_config* config, const mvnc_callbacks* callbacks);

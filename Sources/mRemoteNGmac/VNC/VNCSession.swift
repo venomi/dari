@@ -91,7 +91,7 @@ final class VNCSession: ClipboardSession {
         config.view_only = node.vncViewOnly ? 1 : 0
         config.compress_level = Int32(node.vncCompression.level ?? -1)
         config.jpeg_quality = Int32(node.vncImageQuality.jpegQuality)
-        config.eight_bit_color = node.vncColors == .Col8Bit ? 1 : 0
+        config.color_depth = Int32(node.vncColors.depth)
         // The preferred encoding first, the rest as fallbacks.
         let encodings = node.vncEncoding.engineName.map { preferred in
             ([preferred] + VNCSession.encodings.filter { $0 != preferred }).joined(separator: " ")

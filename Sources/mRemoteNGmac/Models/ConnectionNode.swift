@@ -80,11 +80,29 @@ enum VNCEncoding: String, CaseIterable, Identifiable {
     }
 }
 
+/// VNC colour depth. mRemoteNG only knows `ColNormal` and `Col8Bit`; `Col16Bit`
+/// is this app's own and is saved as `ColNormal` plus a `VNC16BitColor` attribute.
 enum VNCColors: String, CaseIterable, Identifiable {
-    case ColNormal, Col8Bit
+    case ColNormal, Col16Bit, Col8Bit
 
     var id: String { rawValue }
-    var title: String { self == .ColNormal ? "Full Color" : "256 Colors" }
+    /// Bits per pixel asked of the server.
+    var depth: Int {
+        switch self {
+        case .ColNormal: return 32
+        case .Col16Bit: return 16
+        case .Col8Bit: return 8
+        }
+    }
+    var title: String {
+        switch self {
+        case .ColNormal: return "Full Color"
+        case .Col16Bit: return "Thousands (16-bit)"
+        case .Col8Bit: return "256 Colors"
+        }
+    }
+    /// The value mRemoteNG's `VNCColors` attribute takes.
+    var fileValue: String { self == .Col8Bit ? "Col8Bit" : "ColNormal" }
 }
 
 /// JPEG quality of the Tight encoding. Not part of mRemoteNG's file format.
