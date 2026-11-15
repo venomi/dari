@@ -1,94 +1,18 @@
 import AppKit
-import SwiftUI
-
-/// Open RDP sessions shown as tabs in the detail pane. `activeTabID == nil`
-/// means the connection info tab is showing.
-final class RDPSessionManager: ObservableObject {
-    static let shared = RDPSessionManager()
-
-    @Published private(set) var tabs: [RDPTab] = []
-    @Published var activeTabID: String?
-
-    /// Size of the session area, recorded by the detail pane so new sessions
-    /// can request a remote desktop that fits it.
-    var sessionAreaSize = CGSize(width: 1280, height: 800)
-
-    var activeTab: RDPTab? { tabs.first { $0.id == activeTabID } }
-
-    private var highDPI = RDPDisplayMetrics.highDPIEnabled
-    private var defaultsObserver: NSObjectProtocol?
-
-    private init() {
-        // Toggling Retina resolution resizes open sessions that can follow it.
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            let value = RDPDisplayMetrics.highDPIEnabled
-            guard value != self.highDPI else { return }
-            self.highDPI = value
-            self.tabs.forEach { $0.updateRemoteSize() }
-        }
-    }
-
-    func connect(_ node: ConnectionNode) throws {
-        if let existing = tabs.first(where: { $0.node.id == node.id }) {
-            activeTabID = existing.id
-            if case .disconnected = existing.status { try existing.reconnect() }
-            return
-        }
-        let tab = RDPTab(node: node, manager: self)
-        try tab.start()
-        tabs.append(tab)
-        activeTabID = tab.id
-    }
-
-    func close(_ tab: RDPTab) {
-        tab.disconnect()
-        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
-        tabs.remove(at: index)
-        if activeTabID == tab.id {
-            // Prefer the tab to the left, like most tabbed apps; fall back to info.
-            activeTabID = tabs.isEmpty ? nil : tabs[max(0, index - 1)].id
-        }
-    }
-
-    func tab(for node: ConnectionNode) -> RDPTab? {
-        tabs.first { $0.node.id == node.id }
-    }
-
-    /// Remote desktop metrics for a new session, sized to the session area.
-    fileprivate func initialMetrics(backingScale: CGFloat?) -> RDPDisplayMetrics {
-        let scale = backingScale ?? NSScreen.main?.backingScaleFactor ?? 1
-        return RDPDisplayMetrics(points: sessionAreaSize, backingScale: scale)
-    }
-}
 
 /// One embedded RDP connection and its view.
-final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
-    enum Status: Equatable {
-        case connecting
-        case connected
-        case disconnected(String)
-    }
-
-    let id = UUID().uuidString
-    let node: ConnectionNode
+final class RDPTab: SessionTab, RDPSessionDelegate {
     let sessionView = RDPSessionView()
-    @Published private(set) var status: Status = .connecting
+    override var view: RemoteDesktopView { sessionView }
 
-    private weak var manager: RDPSessionManager?
     private var session: RDPSession?
     private var resizeWork: DispatchWorkItem?
 
     /// mRemoteNG's "Automatic Resize"; Smart Size keeps the desktop size and scales it.
     private var followsViewSize: Bool { node.automaticResize && node.resolution != .SmartSize }
 
-    var title: String { node.name.isEmpty ? node.hostname : node.name }
-
-    fileprivate init(node: ConnectionNode, manager: RDPSessionManager) {
-        self.node = node
-        self.manager = manager
+    override init(node: ConnectionNode, manager: SessionManager) {
+        super.init(node: node, manager: manager)
         sessionView.onCloseRequest = { [weak self] in
             guard let self else { return }
             self.manager?.close(self)
@@ -106,7 +30,7 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
     }
 
     /// Requests a remote desktop that matches the session view right now.
-    func updateRemoteSize() {
+    override func updateRemoteSize() {
         guard followsViewSize, let session else { return }
         let size = sessionView.bounds.size
         guard size.width >= 100, size.height >= 100 else { return }
@@ -114,7 +38,7 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
         session.requestResize(RDPDisplayMetrics(points: size, backingScale: scale))
     }
 
-    fileprivate func start() throws {
+    override func start() throws {
         let metrics = manager?.initialMetrics(backingScale: sessionView.window?.backingScaleFactor)
             ?? RDPDisplayMetrics(points: CGSize(width: 1280, height: 800), backingScale: 1)
         guard let session = RDPSession(node: node, metrics: metrics,
@@ -132,12 +56,7 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
         }
     }
 
-    func reconnect() throws {
-        disconnect()
-        try start()
-    }
-
-    fileprivate func disconnect() {
+    override func disconnect() {
         resizeWork?.cancel()
         if let session { RDPClipboard.shared.unregister(session) }
         session?.delegate = nil
@@ -156,7 +75,7 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
         updateRemoteSize()
     }
 
-    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RDPCursor) {
+    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RemoteCursor) {
         sessionView.remoteCursor = cursor
     }
 
@@ -232,14 +151,6 @@ final class RDPTab: ObservableObject, Identifiable, RDPSessionDelegate {
             completion(RDPCredentials(username: user.stringValue,
                                       password: password.stringValue,
                                       domain: domain.stringValue))
-        }
-    }
-
-    private func present(_ alert: NSAlert, completion: @escaping (NSApplication.ModalResponse) -> Void) {
-        if let window = sessionView.window ?? NSApp.mainWindow ?? NSApp.keyWindow {
-            alert.beginSheetModal(for: window, completionHandler: completion)
-        } else {
-            completion(alert.runModal())
         }
     }
 }

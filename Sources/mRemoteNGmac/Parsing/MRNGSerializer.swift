@@ -122,9 +122,13 @@ final class MRNGSerializer {
         el.addAttribute(attr("VNCProxyType", node.vncProxyType))
         el.addAttribute(attr("VNCProxyIP", node.vncProxyIP))
         el.addAttribute(attr("VNCProxyPort", String(node.vncProxyPort)))
-        el.addAttribute(attr("VNCCompression", "CompNone"))
-        el.addAttribute(attr("VNCEncoding", "EncHextile"))
-        el.addAttribute(attr("VNCColors", "ColNormal"))
+        el.addAttribute(attr("VNCCompression", node.vncCompression.rawValue))
+        el.addAttribute(attr("VNCEncoding", node.vncEncoding.rawValue))
+        el.addAttribute(attr("VNCColors", node.vncColors.rawValue))
+        // This app's own attribute; only written when it differs from the default.
+        if node.vncImageQuality != .High {
+            el.addAttribute(attr("VNCImageQuality", node.vncImageQuality.rawValue))
+        }
         el.addAttribute(attr("VNCSmartSizeMode", "SmartSNo"))
 
         // Inherit* all False

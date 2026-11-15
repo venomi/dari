@@ -8,7 +8,7 @@ enum MRNGProtocol: String, CaseIterable, Identifiable {
     var defaultPort: Int {
         switch self {
         case .RDP: return 3389
-        case .VNC: return 5900
+        case .VNC, .ARD: return 5900
         case .SSH1, .SSH2: return 22
         case .Telnet, .RAW: return 23
         case .Rlogin: return 513
@@ -36,6 +36,71 @@ enum RDPColors: String { case Colors256, Colors15Bit, Colors16Bit, Colors24Bit, 
 enum RDPResolution: String { case SmartSize, FitToWindow, Fullscreen }
 enum RDGatewayUsage: String { case Never, Always, Detect }
 enum RedirectSound: String { case BringToThisComputer, LeaveAtRemoteComputer, DoNotPlay }
+
+/// mRemoteNG's VNC compression setting. `CompNone` leaves the level to the engine.
+enum VNCCompression: String, CaseIterable, Identifiable {
+    case CompNone, Comp0, Comp1, Comp2, Comp3, Comp4, Comp5, Comp6, Comp7, Comp8, Comp9
+
+    var id: String { rawValue }
+    /// Compression level 0-9, or nil for the default.
+    var level: Int? { self == .CompNone ? nil : Int(rawValue.dropFirst(4)) }
+    var title: String { level.map { "Level \($0)" } ?? "Default" }
+}
+
+/// mRemoteNG's VNC encoding setting. `EncHextile` is the value every connection
+/// has unless it was changed, so it means "pick the best the server offers".
+enum VNCEncoding: String, CaseIterable, Identifiable {
+    case EncHextile, EncTight, EncZRLE, EncZlib, EncZLibHex, EncCorre, EncRRE, EncRaw
+
+    var id: String { rawValue }
+    /// LibVNCClient's name for the preferred encoding, or nil for automatic.
+    var engineName: String? {
+        switch self {
+        case .EncHextile: return nil
+        case .EncTight: return "tight"
+        case .EncZRLE: return "zrle"
+        case .EncZlib: return "zlib"
+        case .EncZLibHex: return "zlibhex"
+        case .EncCorre: return "corre"
+        case .EncRRE: return "rre"
+        case .EncRaw: return "raw"
+        }
+    }
+    var title: String {
+        switch self {
+        case .EncHextile: return "Automatic"
+        case .EncTight: return "Tight"
+        case .EncZRLE: return "ZRLE"
+        case .EncZlib: return "Zlib"
+        case .EncZLibHex: return "ZlibHex"
+        case .EncCorre: return "CoRRE"
+        case .EncRRE: return "RRE"
+        case .EncRaw: return "Raw"
+        }
+    }
+}
+
+enum VNCColors: String, CaseIterable, Identifiable {
+    case ColNormal, Col8Bit
+
+    var id: String { rawValue }
+    var title: String { self == .ColNormal ? "Full Color" : "256 Colors" }
+}
+
+/// JPEG quality of the Tight encoding. Not part of mRemoteNG's file format.
+enum VNCImageQuality: String, CaseIterable, Identifiable {
+    case Fast, Balanced, High
+
+    var id: String { rawValue }
+    /// Tight JPEG quality level, 0-9.
+    var jpegQuality: Int {
+        switch self {
+        case .Fast: return 2
+        case .Balanced: return 5
+        case .High: return 8
+        }
+    }
+}
 
 final class ConnectionNode: ObservableObject, Identifiable {
     let id: String
@@ -90,6 +155,10 @@ final class ConnectionNode: ObservableObject, Identifiable {
     var vncProxyType: String
     var vncProxyIP: String
     var vncProxyPort: Int
+    var vncCompression: VNCCompression
+    var vncEncoding: VNCEncoding
+    var vncColors: VNCColors
+    var vncImageQuality: VNCImageQuality
 
     // SSH
     var puttySession: String
@@ -158,6 +227,10 @@ final class ConnectionNode: ObservableObject, Identifiable {
         self.vncProxyType = "ProxyNone"
         self.vncProxyIP = ""
         self.vncProxyPort = 0
+        self.vncCompression = .CompNone
+        self.vncEncoding = .EncHextile
+        self.vncColors = .ColNormal
+        self.vncImageQuality = .High
 
         self.puttySession = "Default Settings"
         self.sshOptions = ""

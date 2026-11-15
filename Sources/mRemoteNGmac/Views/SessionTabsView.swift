@@ -6,7 +6,7 @@ import AppKit
 /// mRemoteNG-style tab strip above the detail pane: an info tab for the selected
 /// connection followed by one tab per open session.
 struct SessionTabBar: View {
-    @ObservedObject var manager: RDPSessionManager
+    @ObservedObject var manager: SessionManager
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -53,7 +53,7 @@ private struct TabButton: View {
 }
 
 private struct SessionTabButton: View {
-    @ObservedObject var tab: RDPTab
+    @ObservedObject var tab: SessionTab
     let isActive: Bool
     let select: () -> Void
     let close: () -> Void
@@ -99,13 +99,13 @@ private struct SessionTabButton: View {
 
 // MARK: - Session content
 
-struct RDPTabContentView: View {
-    @ObservedObject var tab: RDPTab
-    let manager: RDPSessionManager
+struct SessionTabContentView: View {
+    @ObservedObject var tab: SessionTab
+    let manager: SessionManager
 
     var body: some View {
         ZStack {
-            RDPSessionContainer(view: tab.sessionView)
+            SessionViewContainer(view: tab.view)
                 .id(tab.id)
 
             switch tab.status {
@@ -141,11 +141,11 @@ struct RDPTabContentView: View {
     }
 }
 
-/// Hosts a session's long-lived NSView; the view is owned by its RDPTab so it
+/// Hosts a session's long-lived NSView; the view is owned by its SessionTab so it
 /// survives switching between tabs.
-struct RDPSessionContainer: NSViewRepresentable {
-    let view: RDPSessionView
+struct SessionViewContainer: NSViewRepresentable {
+    let view: RemoteDesktopView
 
-    func makeNSView(context: Context) -> RDPSessionView { view }
-    func updateNSView(_ nsView: RDPSessionView, context: Context) {}
+    func makeNSView(context: Context) -> RemoteDesktopView { view }
+    func updateNSView(_ nsView: RemoteDesktopView, context: Context) {}
 }

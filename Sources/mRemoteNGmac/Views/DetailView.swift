@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DetailView: View {
     @EnvironmentObject var state: AppState
-    @ObservedObject private var sessions = RDPSessionManager.shared
+    @ObservedObject private var sessions = SessionManager.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,7 +12,7 @@ struct DetailView: View {
             GeometryReader { proxy in
                 Group {
                     if let tab = sessions.activeTab {
-                        RDPTabContentView(tab: tab, manager: sessions)
+                        SessionTabContentView(tab: tab, manager: sessions)
                     } else {
                         selectionDetail
                     }
@@ -242,6 +242,10 @@ struct ConnectionDetailView: View {
             SectionHeader("VNC Settings")
             InfoRow(label: "Auth Mode", value: node.vncAuthMode)
             InfoRow(label: "View Only", value: node.vncViewOnly ? "Yes" : "No")
+            InfoRow(label: "Image Quality", value: node.vncImageQuality.rawValue)
+            InfoRow(label: "Encoding", value: node.vncEncoding.title)
+            InfoRow(label: "Compression", value: node.vncCompression.title)
+            InfoRow(label: "Colors", value: node.vncColors.title)
             if node.vncProxyType != "ProxyNone" {
                 InfoRow(label: "Proxy", value: "\(node.vncProxyType): \(node.vncProxyIP):\(node.vncProxyPort)")
             }

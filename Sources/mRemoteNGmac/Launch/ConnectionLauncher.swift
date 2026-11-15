@@ -56,7 +56,7 @@ struct ConnectionLauncher {
 
     private static func launchRDP(_ node: ConnectionNode) throws {
         // Sessions run inside the app via the embedded FreeRDP engine.
-        try RDPSessionManager.shared.connect(node)
+        try SessionManager.shared.connect(node)
     }
 
     /// Hands the connection to Microsoft's Windows App via a generated .rdp file.
@@ -156,9 +156,8 @@ struct ConnectionLauncher {
     // MARK: - VNC / ARD
 
     private static func launchVNC(_ node: ConnectionNode) throws {
-        // macOS has built-in VNC via Screen Sharing (vnc:// URL)
-        let urlString = "vnc://\(node.hostname):\(node.port)"
-        try openURL(urlString)
+        // Sessions run inside the app via the embedded LibVNCClient engine.
+        try SessionManager.shared.connect(node)
     }
 
     // MARK: - SSH

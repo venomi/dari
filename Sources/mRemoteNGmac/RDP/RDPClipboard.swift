@@ -1,6 +1,15 @@
 import AppKit
 
-/// Keeps the Mac pasteboard and every clipboard-enabled RDP session in sync.
+/// A session whose clipboard is kept in sync with the Mac pasteboard.
+protocol ClipboardSession: AnyObject {
+    /// Called on the main queue when the server's clipboard changes.
+    var onRemoteClipboard: ((RDPClipboardContent) -> Void)? { get set }
+    /// Replaces what this session offers the server's clipboard.
+    func setLocalClipboard(text: String?, bmp: Data?)
+    func setLocalFiles(_ urls: [URL])
+}
+
+/// Keeps the Mac pasteboard and every clipboard-enabled session in sync.
 ///
 /// macOS has no pasteboard change notification, so the change count is polled
 /// while at least one session is registered. Copying in one session also reaches
@@ -17,7 +26,8 @@ final class RDPClipboard {
     }
 
     private let pasteboard = NSPasteboard.general
-    private let sessions = NSHashTable<RDPSession>.weakObjects()
+    private let registered = NSHashTable<AnyObject>.weakObjects()
+    private var sessions: [ClipboardSession] { registered.allObjects.compactMap { $0 as? ClipboardSession } }
     private var lastChangeCount: Int
     /// Change count of the pasteboard while it holds server files we offered.
     /// Reading those items would download them, so they are never read back.
@@ -32,8 +42,8 @@ final class RDPClipboard {
         lastChangeCount = pasteboard.changeCount
     }
 
-    func register(_ session: RDPSession) {
-        sessions.add(session)
+    func register(_ session: ClipboardSession) {
+        registered.add(session)
         session.onRemoteClipboard = { [weak self, weak session] content in
             guard let self, let session else { return }
             self.remoteClipboardChanged(content, from: session)
@@ -43,10 +53,10 @@ final class RDPClipboard {
         startPolling()
     }
 
-    func unregister(_ session: RDPSession) {
+    func unregister(_ session: ClipboardSession) {
         session.onRemoteClipboard = nil
-        sessions.remove(session)
-        if sessions.allObjects.isEmpty {
+        registered.remove(session)
+        if sessions.isEmpty {
             timer?.invalidate()
             timer = nil
         }
@@ -67,12 +77,12 @@ final class RDPClipboard {
         guard count != lastChangeCount else { return }
         lastChangeCount = count
         let content = readPasteboard()
-        for session in sessions.allObjects {
+        for session in sessions {
             offer(content, to: session)
         }
     }
 
-    private func offer(_ content: LocalContent, to session: RDPSession) {
+    private func offer(_ content: LocalContent, to session: ClipboardSession) {
         switch content {
         case .none: session.setLocalClipboard(text: nil, bmp: nil)
         case .text(let text): session.setLocalClipboard(text: text, bmp: nil)
@@ -109,7 +119,7 @@ final class RDPClipboard {
 
     // MARK: - Remote → Mac
 
-    private func remoteClipboardChanged(_ content: RDPClipboardContent, from source: RDPSession) {
+    private func remoteClipboardChanged(_ content: RDPClipboardContent, from source: ClipboardSession) {
         remoteChangeSerial += 1
         var forward: LocalContent = .none
         switch content {
@@ -123,12 +133,12 @@ final class RDPClipboard {
             pasteboard.writeObjects([image])
             forward = .bmp(data)
         case .files:
-            fetchRemoteFiles(from: source)
+            if let source = source as? RDPSession { fetchRemoteFiles(from: source) }
             return
         }
         // Our own write must not bounce back to the session it came from.
         lastChangeCount = pasteboard.changeCount
-        for session in sessions.allObjects where session !== source {
+        for session in sessions where session !== source {
             offer(forward, to: session)
         }
     }
@@ -147,7 +157,7 @@ final class RDPClipboard {
                 self.serverFilesChangeCount = self.pasteboard.changeCount
                 self.lastChangeCount = self.pasteboard.changeCount
                 // Other sessions get nothing: these files stay with this one.
-                for session in self.sessions.allObjects where session !== source {
+                for session in self.sessions where session !== source {
                     self.offer(.none, to: session)
                 }
             }
