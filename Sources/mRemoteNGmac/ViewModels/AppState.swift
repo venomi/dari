@@ -1,25 +1,66 @@
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
+import AppKit
+
+/// A connection being created or edited in the edit sheet.
+struct ConnectionEditRequest: Identifiable {
+    let id = UUID()
+    let node: ConnectionNode
+    /// Only meaningful for a new connection, which is inserted when the sheet is saved.
+    let parent: ConnectionNode?
+    let isNew: Bool
+}
+
+/// An import waiting for the file's password.
+struct ImportPasswordRequest: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+/// Connections waiting for an export password and destination.
+struct ExportRequest: Identifiable {
+    let id = UUID()
+    let nodes: [ConnectionNode]
+    let suggestedName: String
+    /// What is being exported, as the subject of a sentence.
+    let summary: String
+}
+
+enum ImportOutcome {
+    case imported(Int)
+    case needsPassword
+    case failed(String)
+}
 
 final class AppState: ObservableObject {
     @Published var rootNodes: [ConnectionNode] = []
     @Published var selectedNodeID: String? = nil
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
-    @Published var showPasswordPrompt = false
     @Published var showError = false
-    @Published var fileURL: URL? = nil
-    @Published var encryptionParams = MRNGEncryptionParams()
     @Published var searchText = ""
-    @Published var masterPassword = ""
-    @Published var isDirty = false
-    @Published var confVersion: Double = 2.6
     @Published var renamingNode: ConnectionNode? = nil
+    @Published var editRequest: ConnectionEditRequest? = nil
+    @Published var importPasswordRequest: ImportPasswordRequest? = nil
+    @Published var exportRequest: ExportRequest? = nil
+
+    /// False when the saved connections exist but could not be read; saving then
+    /// would replace them with whatever is on screen.
+    private var canPersist = true
+
+    init() {
+        loadStore()
+    }
 
     var selectedNode: ConnectionNode? {
         guard let id = selectedNodeID else { return nil }
         return findNode(id: id, in: rootNodes)
+    }
+
+    /// Where new items go: the selected folder, or the folder holding the selected connection.
+    var selectedContainer: ConnectionNode? {
+        guard let node = selectedNode else { return nil }
+        return node.isFolder ? node : node.parent
     }
 
     var filteredRoots: [ConnectionNode] {
@@ -27,55 +68,106 @@ final class AppState: ObservableObject {
         return rootNodes.compactMap { filter($0, query: searchText.lowercased()) }
     }
 
-    // MARK: - File Loading
+    // MARK: - Connection store
 
-    func loadFile(url: URL, password: String = "") {
-        fileURL = url
-        isLoading = true
-        errorMessage = nil
+    private func loadStore() {
+        do {
+            rootNodes = try ConnectionStore.load()
+        } catch {
+            canPersist = false
+            report("\(error.localizedDescription)\n\nThe file was left untouched at \(ConnectionStore.fileURL.path). "
+                 + "Changes made in this session will not be saved.")
+        }
+    }
 
-        // Auto-try Keychain password when none is explicitly provided
-        let effective = password.isEmpty
-            ? (KeychainManager.loadMasterPassword(for: url) ?? "")
-            : password
-        let fromKeychain = password.isEmpty && !effective.isEmpty
+    /// Writes the whole tree to the encrypted store. Called after every change.
+    private func persist() {
+        objectWillChange.send()
+        guard canPersist else { return }
+        do {
+            try ConnectionStore.save(rootNodes)
+        } catch {
+            report("Could not save connections: \(error.localizedDescription)")
+        }
+    }
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            do {
-                let result = try MRNGParser.parse(url: url, password: effective)
-                DispatchQueue.main.async {
-                    self?.rootNodes = result.nodes
-                    self?.encryptionParams = result.params
-                    self?.masterPassword = effective
-                    self?.confVersion = result.confVersion
-                    self?.isLoading = false
-                    RecentFilesManager.shared.add(url: url)
-                    if result.needsPassword && effective.isEmpty {
-                        self?.showPasswordPrompt = true
-                    }
-                }
-            } catch MRNGParserError.wrongPassword {
-                DispatchQueue.main.async {
-                    self?.isLoading = false
-                    // Stale Keychain entry — remove it and ask again
-                    if fromKeychain { KeychainManager.deleteMasterPassword(for: url) }
-                    self?.showPasswordPrompt = true
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self?.isLoading = false
-                    self?.errorMessage = error.localizedDescription
-                    self?.showError = true
-                }
+    private func report(_ message: String) {
+        errorMessage = message
+        showError = true
+    }
+
+    // MARK: - Import
+
+    /// Imports a connections file, asking for its password if it has one.
+    func beginImport(url: URL) {
+        importFile(url: url, password: "") { [weak self] outcome in
+            switch outcome {
+            case .imported:
+                break
+            case .needsPassword:
+                self?.importPasswordRequest = ImportPasswordRequest(url: url)
+            case .failed(let message):
+                self?.report(message)
             }
         }
     }
 
-    func retryWithPassword(_ password: String, saveInKeychain: Bool = false) {
-        guard let url = fileURL else { return }
-        showPasswordPrompt = false
-        if saveInKeychain { KeychainManager.saveMasterPassword(password, for: url) }
-        loadFile(url: url, password: password)
+    /// Parses `url` and appends its connections to the store. `completion` runs on the main queue.
+    func importFile(url: URL, password: String, completion: @escaping (ImportOutcome) -> Void) {
+        isLoading = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome: ImportOutcome
+            var imported: [ConnectionNode] = []
+            do {
+                imported = try MRNGParser.parse(url: url, password: password).nodes
+                outcome = .imported(Self.countConnections(in: imported))
+            } catch MRNGParserError.wrongPassword {
+                outcome = .needsPassword
+            } catch {
+                outcome = .failed("Could not import \(url.lastPathComponent): \(error.localizedDescription)")
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isLoading = false
+                if case .imported = outcome {
+                    // The same file may be imported twice; ids must stay unique in the tree.
+                    Self.assignFreshIDs(imported)
+                    self.rootNodes.append(contentsOf: imported)
+                    self.selectedNodeID = imported.first?.id
+                    self.persist()
+                }
+                completion(outcome)
+            }
+        }
+    }
+
+    // MARK: - Export
+
+    /// Exports one node (a folder goes with its contents), or everything when `node` is nil.
+    func beginExport(_ node: ConnectionNode? = nil) {
+        if let node = node.flatMap(liveNode) {
+            let name = node.name.replacingOccurrences(of: "/", with: "-")
+            exportRequest = ExportRequest(
+                nodes: [node],
+                suggestedName: "\(name).xml",
+                summary: node.isFolder ? "The folder “\(node.name)”" : "The connection “\(node.name)”")
+        } else if !rootNodes.isEmpty {
+            let count = totalConnections
+            exportRequest = ExportRequest(
+                nodes: rootNodes,
+                suggestedName: "confCons.xml",
+                summary: "All \(count) connection\(count == 1 ? "" : "s")")
+        }
+    }
+
+    /// Writes an mRemoteNG connections file, fully encrypted with `password`.
+    func export(_ nodes: [ConnectionNode], to url: URL, password: String) throws {
+        let data = try MRNGSerializer.serialize(
+            nodes: nodes,
+            params: MRNGEncryptionParams(),
+            password: password
+        )
+        try data.write(to: url, options: .atomic)
     }
 
     // MARK: - Connection Launch
@@ -84,108 +176,96 @@ final class AppState: ObservableObject {
         do {
             try ConnectionLauncher.launch(node)
         } catch {
-            errorMessage = error.localizedDescription
-            showError = true
-        }
-    }
-
-    // MARK: - Save
-
-    func save() {
-        guard let url = fileURL else { return }
-        do {
-            let data = try MRNGSerializer.serialize(
-                nodes: rootNodes,
-                params: encryptionParams,
-                password: masterPassword,
-                confVersion: confVersion
-            )
-            try data.write(to: url)
-            isDirty = false
-        } catch {
-            errorMessage = error.localizedDescription
-            showError = true
-        }
-    }
-
-    func saveAs(url: URL) {
-        do {
-            let data = try MRNGSerializer.serialize(
-                nodes: rootNodes,
-                params: encryptionParams,
-                password: masterPassword,
-                confVersion: confVersion
-            )
-            try data.write(to: url)
-            fileURL = url
-            isDirty = false
-        } catch {
-            errorMessage = error.localizedDescription
-            showError = true
+            report(error.localizedDescription)
         }
     }
 
     // MARK: - Node Editing
 
-    @discardableResult
-    func addConnection(name: String = "New Connection", to parent: ConnectionNode? = nil) -> ConnectionNode {
-        let node = ConnectionNode(name: name, isFolder: false)
-        node.protocol_ = .RDP
-        node.port = MRNGProtocol.RDP.defaultPort
-        if let parent = parent {
-            parent.children.append(node)
-            node.parent = parent
-        } else {
-            rootNodes.append(node)
-        }
-        isDirty = true
-        return node
+    /// Opens the edit sheet for a connection that is added only if the sheet is saved.
+    func beginNewConnection(in parent: ConnectionNode? = nil) {
+        let node = ConnectionNode(name: "", isFolder: false)
+        editRequest = ConnectionEditRequest(node: node, parent: parent.flatMap(liveNode), isNew: true)
     }
 
-    @discardableResult
-    func addFolder(name: String = "New Folder", to parent: ConnectionNode? = nil) -> ConnectionNode {
-        let node = ConnectionNode(name: name, isFolder: true)
-        if let parent = parent {
+    func beginEdit(_ node: ConnectionNode) {
+        guard let node = liveNode(node), !node.isFolder else { return }
+        editRequest = ConnectionEditRequest(node: node, parent: node.parent, isNew: false)
+    }
+
+    /// Called by the edit sheet once the draft has been applied to the request's node.
+    func commitEdit(_ request: ConnectionEditRequest) {
+        if request.isNew {
+            insert(request.node, into: request.parent)
+            selectedNodeID = request.node.id
+        }
+        persist()
+    }
+
+    func beginNewFolder(in parent: ConnectionNode? = nil) {
+        let node = ConnectionNode(name: "New Folder", isFolder: true)
+        insert(node, into: parent.flatMap(liveNode))
+        selectedNodeID = node.id
+        persist()
+        renamingNode = node
+    }
+
+    private func insert(_ node: ConnectionNode, into parent: ConnectionNode?) {
+        if let parent {
             parent.children.append(node)
             node.parent = parent
         } else {
             rootNodes.append(node)
         }
-        isDirty = true
-        return node
     }
 
     func move(in parent: ConnectionNode?, from: IndexSet, to: Int) {
-        if let parent = parent {
+        if let parent = parent.flatMap(liveNode) {
             parent.children.move(fromOffsets: from, toOffset: to)
         } else {
             rootNodes.move(fromOffsets: from, toOffset: to)
         }
-        isDirty = true
-        objectWillChange.send()
+        persist()
     }
 
-    func delete(_ node: ConnectionNode) {
-        if let parent = node.parent {
-            parent.children.removeAll { $0.id == node.id }
+    /// Asks first, then removes exactly this node (a folder goes with its contents).
+    func confirmDelete(_ node: ConnectionNode) {
+        guard let node = liveNode(node) else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if node.isFolder {
+            let count = Self.countConnections(in: node.children)
+            alert.messageText = "Delete the folder “\(node.name)”?"
+            alert.informativeText = count == 0
+                ? "This cannot be undone."
+                : "The folder and the \(count) connection\(count == 1 ? "" : "s") in it will be deleted. This cannot be undone."
         } else {
-            rootNodes.removeAll { $0.id == node.id }
+            alert.messageText = "Delete the connection “\(node.name)”?"
+            alert.informativeText = "This cannot be undone."
         }
-        if selectedNodeID == node.id { selectedNodeID = nil }
-        isDirty = true
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        delete(node)
+    }
+
+    private func delete(_ node: ConnectionNode) {
+        if let parent = node.parent {
+            parent.children.removeAll { $0 === node }
+        } else {
+            rootNodes.removeAll { $0 === node }
+        }
+        if let selected = selectedNodeID, selected == node.id || findNode(id: selected, in: node.children) != nil {
+            selectedNodeID = nil
+        }
+        persist()
     }
 
     func rename(_ node: ConnectionNode, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != node.name else { return }
+        guard let node = liveNode(node), !trimmed.isEmpty, trimmed != node.name else { return }
         node.name = trimmed
-        isDirty = true
-        // ConnectionNode properties aren't @Published — force the sidebar to redraw
-        objectWillChange.send()
-    }
-
-    func update(_ node: ConnectionNode) {
-        isDirty = true
+        persist()
     }
 
     // MARK: - Search / Tree Utilities
@@ -209,6 +289,12 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The node in the real tree. Search results show trimmed copies of folders,
+    /// which share the id but not the parent link or the full child list.
+    private func liveNode(_ node: ConnectionNode) -> ConnectionNode? {
+        findNode(id: node.id, in: rootNodes)
+    }
+
     private func findNode(id: String, in nodes: [ConnectionNode]) -> ConnectionNode? {
         for node in nodes {
             if node.id == id { return node }
@@ -217,13 +303,20 @@ final class AppState: ObservableObject {
         return nil
     }
 
+    private static func assignFreshIDs(_ nodes: [ConnectionNode]) {
+        for node in nodes {
+            node.id = UUID().uuidString
+            assignFreshIDs(node.children)
+        }
+    }
+
     // MARK: - Stats
 
     var totalConnections: Int {
-        countConnections(in: rootNodes)
+        Self.countConnections(in: rootNodes)
     }
 
-    private func countConnections(in nodes: [ConnectionNode]) -> Int {
+    private static func countConnections(in nodes: [ConnectionNode]) -> Int {
         nodes.reduce(0) { sum, node in
             sum + (node.isFolder ? countConnections(in: node.children) : 1)
         }

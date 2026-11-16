@@ -38,7 +38,7 @@ enum RDGatewayUsage: String { case Never, Always, Detect }
 enum RedirectSound: String { case BringToThisComputer, LeaveAtRemoteComputer, DoNotPlay }
 
 final class ConnectionNode: ObservableObject, Identifiable {
-    let id: String
+    var id: String
     var name: String
     var description: String
     var icon: String

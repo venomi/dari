@@ -18,9 +18,19 @@ struct ContentView: View {
         }
         .frame(minWidth: 720, minHeight: 480)
 
-        // Password sheet
-        .sheet(isPresented: $state.showPasswordPrompt) {
-            PasswordPromptView()
+        // Password for a protected file being imported
+        .sheet(item: $state.importPasswordRequest) { request in
+            ImportPasswordView(request: request).environmentObject(state)
+        }
+
+        // Password and destination for an export
+        .sheet(item: $state.exportRequest) { request in
+            ExportPasswordView(request: request).environmentObject(state)
+        }
+
+        // New / edit connection sheet
+        .sheet(item: $state.editRequest) { request in
+            ConnectionEditView(request: request).environmentObject(state)
         }
 
         // Rename sheet
@@ -43,7 +53,7 @@ struct ContentView: View {
                     VStack(spacing: 12) {
                         ProgressView()
                             .scaleEffect(1.5)
-                        Text("Loading connections…")
+                        Text("Importing connections…")
                             .foregroundColor(.white)
                             .font(.callout)
                     }
@@ -54,7 +64,7 @@ struct ContentView: View {
             }
         }
 
-        // File picker
+        // Import file picker
         .fileImporter(
             isPresented: $showFilePicker,
             allowedContentTypes: [.xml, .item],
@@ -64,7 +74,7 @@ struct ContentView: View {
             case .success(let urls):
                 if let url = urls.first {
                     _ = url.startAccessingSecurityScopedResource()
-                    state.loadFile(url: url)
+                    state.beginImport(url: url)
                 }
             case .failure(let error):
                 state.errorMessage = error.localizedDescription
@@ -72,26 +82,21 @@ struct ContentView: View {
             }
         }
 
-        // Drop target
+        // Dropping a connections file imports it
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             _ = providers.first?.loadObject(ofClass: URL.self) { url, _ in
                 if let url = url {
                     DispatchQueue.main.async {
-                        state.loadFile(url: url)
+                        state.beginImport(url: url)
                     }
                 }
             }
             return true
         }
 
-        // Notification-based open
-        .onReceive(NotificationCenter.default.publisher(for: .openFilePicker)) { _ in
+        // Import triggered from the menu or the empty view
+        .onReceive(NotificationCenter.default.publisher(for: .importConnections)) { _ in
             showFilePicker = true
-        }
-
-        // Save As triggered from menu
-        .onReceive(NotificationCenter.default.publisher(for: .showSavePanel)) { _ in
-            showSavePanel()
         }
 
         // Drag & drop hint
@@ -102,71 +107,37 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Save Panel
-
-    private func showSavePanel() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.xml]
-        panel.nameFieldStringValue = state.fileURL?.lastPathComponent ?? "confCons.xml"
-        panel.title = "Save Connections File"
-        panel.prompt = "Save"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        state.saveAs(url: url)
-    }
-
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
     private var sidebarToolbar: some ToolbarContent {
         ToolbarItem(placement: .automatic) {
-            Button {
-                showFilePicker = true
-            } label: {
-                Label("Open File", systemImage: "folder.badge.plus")
-            }
-            .help("Open confCons.xml or backup file")
-        }
-
-        ToolbarItem(placement: .automatic) {
-            Button {
-                state.save()
-            } label: {
-                Label("Save", systemImage: "square.and.arrow.down")
-            }
-            .keyboardShortcut("s")
-            .disabled(!state.isDirty || state.fileURL == nil)
-            .help("Save connections file (⌘S)")
-        }
-
-        ToolbarItem(placement: .automatic) {
-            Button {
-                showSavePanel()
-            } label: {
-                Label("Save As", systemImage: "square.and.arrow.down.on.square")
-            }
-            .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(state.rootNodes.isEmpty)
-            .help("Save to a new file (⌘⇧S)")
-        }
-
-        ToolbarItem(placement: .automatic) {
             Menu {
-                Button("New Connection") {
-                    let parent = selectedFolder
-                    let new = state.addConnection(name: "New Connection", to: parent)
-                    state.selectedNodeID = new.id
-                    NotificationCenter.default.post(name: .openEditForSelected, object: nil)
-                }
-                Button("New Folder") {
-                    let parent = selectedFolder
-                    let new = state.addFolder(name: "New Folder", to: parent)
-                    state.selectedNodeID = new.id
-                    state.renamingNode = new
-                }
+                Button("New Connection…") { state.beginNewConnection(in: state.selectedContainer) }
+                Button("New Folder") { state.beginNewFolder(in: state.selectedContainer) }
             } label: {
                 Label("Add", systemImage: "plus")
             }
-            .help("Add new connection or folder")
+            .help("Add a connection or folder")
+        }
+
+        ToolbarItem(placement: .automatic) {
+            Button {
+                showFilePicker = true
+            } label: {
+                Label("Import", systemImage: "square.and.arrow.down")
+            }
+            .help("Import connections from a confCons.xml or backup file")
+        }
+
+        ToolbarItem(placement: .automatic) {
+            Button {
+                state.beginExport()
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }
+            .disabled(state.rootNodes.isEmpty)
+            .help("Export all connections to a password-protected file")
         }
 
         if !state.rootNodes.isEmpty {
@@ -178,19 +149,12 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Helpers
-
-    private var selectedFolder: ConnectionNode? {
-        guard let node = state.selectedNode else { return nil }
-        return node.isFolder ? node : node.parent
-    }
-
     // MARK: - Drop hint
 
     private var dropHint: some View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.down.circle")
-            Text("Drop confCons.xml or backup file here, or use File > Open")
+            Text("Drop a confCons.xml or backup file here to import it")
         }
         .font(.callout)
         .foregroundColor(.secondary)

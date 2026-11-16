@@ -45,27 +45,36 @@ struct SidebarNodeRow: View {
     let movable: Bool
 
     var body: some View {
-        Group {
-            if node.isFolder {
-                DisclosureGroup {
-                    SidebarNodeList(nodes: node.children, parent: node, movable: movable)
-                } label: {
-                    NodeRow(node: node)
-                }
-            } else {
-                NodeRow(node: node)
+        if node.isFolder {
+            DisclosureGroup {
+                SidebarNodeList(nodes: node.children, parent: node, movable: movable)
+            } label: {
+                label
             }
+        } else {
+            label
         }
-        .contextMenu { nodeContextMenu }
+    }
+
+    // The menu belongs to the row's own label. On the DisclosureGroup it would
+    // also cover every row inside the folder, and act on the folder instead.
+    private var label: some View {
+        NodeRow(node: node)
+            .contentShape(Rectangle())
+            .contextMenu { nodeContextMenu }
     }
 
     @ViewBuilder
     private var nodeContextMenu: some View {
-        if !node.isFolder {
+        if node.isFolder {
+            Button("New Connection…") { state.beginNewConnection(in: node) }
+            Button("New Folder") { state.beginNewFolder(in: node) }
+            Divider()
+        } else {
             Button("Connect") { state.connect(node) }
-            Button("Edit") {
+            Button("Edit…") {
                 state.selectedNodeID = node.id
-                NotificationCenter.default.post(name: .openEditForSelected, object: nil)
+                state.beginEdit(node)
             }
             Divider()
             Button("Copy Hostname") {
@@ -74,22 +83,13 @@ struct SidebarNodeRow: View {
             }
             Divider()
         }
-        if node.isFolder {
-            Button("Add Connection") {
-                let new = state.addConnection(name: "New Connection", to: node)
-                state.selectedNodeID = new.id
-                NotificationCenter.default.post(name: .openEditForSelected, object: nil)
-            }
-            Button("Add Folder") {
-                let new = state.addFolder(name: "New Folder", to: node)
-                state.selectedNodeID = new.id
-                state.renamingNode = new
-            }
-            Divider()
-        }
         Button("Rename…") { state.renamingNode = node }
+        Button("Export…") { state.beginExport(node) }
         Divider()
-        Button("Delete", role: .destructive) { state.delete(node) }
+        Button("Delete…", role: .destructive) {
+            // Let the menu close before the alert takes over.
+            DispatchQueue.main.async { state.confirmDelete(node) }
+        }
     }
 }
 
@@ -139,11 +139,5 @@ struct NodeRow: View {
         case .Telnet, .Rlogin, .RAW: return .gray
         default: return .secondary
         }
-    }
-}
-
-extension ConnectionNode {
-    var optionalChildren: [ConnectionNode]? {
-        isFolder ? (children.isEmpty ? [] : children) : nil
     }
 }

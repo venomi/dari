@@ -1,6 +1,6 @@
 # mRemoteNG for macOS
 
-A native macOS client for mRemoteNG connection files (`confCons.xml` and backups exported on Windows).
+A native macOS client for mRemoteNG connections. It keeps its own encrypted connection list and imports and exports mRemoteNG files (`confCons.xml` and backups exported on Windows).
 RDP sessions run inside the app, as tabs in the detail pane, using an embedded FreeRDP 3 engine.
 Other protocols are handed off to macOS apps (Screen Sharing for VNC, Terminal for SSH/Telnet, the browser for HTTP/S).
 
@@ -19,11 +19,19 @@ swift build                 # debug build
 
 `build-app.sh` signs with a Developer ID certificate when one is in the keychain, otherwise ad-hoc.
 
+## Connections
+
+- Add connections and folders with the + button, File ▸ New Connection / New Folder, or a folder's context menu. Changes are saved as they are made.
+- The list lives in `~/Library/Application Support/mRemoteNG/connections.xml`: mRemoteNG's XML format with full-file encryption, under a random key kept in the login Keychain (`com.mremoteng.mac`). Without that Keychain item the file cannot be read, so use Export to back up or move connections.
+- File ▸ Import Connections… (or dropping a file on the window) adds the connections of a mRemoteNG file to the list, asking for the file's password when it has one.
+- File ▸ Export Connections… writes everything, and a row's Export… writes that connection or folder, to a mRemoteNG file fully encrypted with a password you choose. The file uses mRemoteNG's full-file encryption layout; opening it in mRemoteNG on Windows has not been tested.
+
 ## Layout
 
 - `Sources/CFreeRDPBridge/`: small C facade over libfreerdp3 (session thread, frame buffer, input)
 - `Sources/mRemoteNGmac/RDP/`: Swift session wrapper, render/input view, tab manager
-- `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and password decryption
+- `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and encryption
+- `Sources/mRemoteNGmac/Models/ConnectionStore.swift`: the encrypted connection list
 - `scripts/bundle-dylibs.py`: copies the FreeRDP dependency closure into the app bundle
 
 ## RDP features

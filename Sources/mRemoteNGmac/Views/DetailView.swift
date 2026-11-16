@@ -55,7 +55,6 @@ struct ConnectionDetailView: View {
     @State private var showPassword = false
     @State private var launchError: String? = nil
     @State private var showLaunchError = false
-    @State private var showEdit = false
 
     var body: some View {
         ScrollView {
@@ -91,13 +90,10 @@ struct ConnectionDetailView: View {
             }
             .padding(.bottom, 20)
         }
-        .sheet(isPresented: $showEdit) {
-            ConnectionEditView(node: node).environmentObject(state)
-        }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
-                    showEdit = true
+                    state.beginEdit(node)
                 } label: {
                     Label("Edit", systemImage: "pencil")
                 }
@@ -118,9 +114,6 @@ struct ConnectionDetailView: View {
             Button("OK") {}
         } message: { err in
             Text(err)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .openEditForSelected)) { _ in
-            showEdit = true
         }
     }
 
@@ -319,129 +312,40 @@ struct FolderDetailView: View {
 
 struct EmptyDetailView: View {
     @EnvironmentObject var state: AppState
-    @ObservedObject private var recents = RecentFilesManager.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
+        VStack(spacing: 16) {
+            Image(systemName: "network")
+                .font(.system(size: 56))
+                .foregroundColor(.secondary.opacity(0.35))
 
-            // Hero area
-            VStack(spacing: 16) {
-                Image(systemName: "network")
-                    .font(.system(size: 56))
-                    .foregroundColor(.secondary.opacity(0.35))
-
-                if state.rootNodes.isEmpty {
-                    Text("No connections loaded")
-                        .font(.title3.bold())
-                        .foregroundColor(.secondary)
-                    Text("Open a mRemoteNG confCons.xml or backup file")
-                        .foregroundColor(.secondary)
-                        .font(.callout)
-                    Button("Open File…") {
-                        NotificationCenter.default.post(name: .openFilePicker, object: nil)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.top, 4)
-                } else {
-                    Text("Select a connection")
-                        .font(.title3.bold())
-                        .foregroundColor(.secondary)
-                    Text("\(state.totalConnections) connections loaded")
-                        .foregroundColor(.secondary)
-                        .font(.callout)
-                }
-            }
-
-            // Recent files
-            if state.rootNodes.isEmpty && !recents.files.isEmpty {
-                Divider()
-                    .padding(.vertical, 24)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Recent Files")
-                            .font(.headline)
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Button("Clear") { recents.clear() }
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.bottom, 6)
-
-                    ForEach(recents.files) { file in
-                        RecentFileRow(file: file, state: state)
+            if state.rootNodes.isEmpty {
+                Text("No connections yet")
+                    .font(.title3.bold())
+                    .foregroundColor(.secondary)
+                Text("Add a connection, or import a mRemoteNG confCons.xml or backup file")
+                    .foregroundColor(.secondary)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Button("New Connection…") { state.beginNewConnection() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Import…") {
+                        NotificationCenter.default.post(name: .importConnections, object: nil)
                     }
                 }
-                .frame(maxWidth: 440)
+                .padding(.top, 4)
+            } else {
+                Text("Select a connection")
+                    .font(.title3.bold())
+                    .foregroundColor(.secondary)
+                Text("\(state.totalConnections) connections")
+                    .foregroundColor(.secondary)
+                    .font(.callout)
             }
-
-            Spacer()
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct RecentFileRow: View {
-    let file: RecentFileEntry
-    let state: AppState
-    @ObservedObject private var recents = RecentFilesManager.shared
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "doc.text")
-                .foregroundColor(.accentColor)
-                .frame(width: 20)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.displayName)
-                    .font(.callout.bold())
-                    .lineLimit(1)
-                Text(file.directoryPath)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-
-            Text(file.lastOpened, style: .relative)
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            Button {
-                recents.remove(id: file.id)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundColor(.secondary)
-            }
-            .buttonStyle(.plain)
-            .opacity(isHovered ? 1 : 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.accentColor.opacity(0.1) : Color.clear)
-        )
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .onTapGesture {
-            state.loadFile(url: file.url)
-        }
-        .contextMenu {
-            Button("Open") { state.loadFile(url: file.url) }
-            Button("Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([file.url])
-            }
-            Divider()
-            Button("Remove from Recent") { recents.remove(id: file.id) }
-        }
     }
 }
 
@@ -535,8 +439,5 @@ struct RedirectBadge: View {
 }
 
 extension Notification.Name {
-    static let openFilePicker      = Notification.Name("openFilePicker")
-    static let openEditForSelected = Notification.Name("openEditForSelected")
-    static let showSavePanel       = Notification.Name("showSavePanel")
-    static let openRecentFile      = Notification.Name("openRecentFile")
+    static let importConnections = Notification.Name("importConnections")
 }

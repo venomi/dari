@@ -1,5 +1,7 @@
 import Foundation
 import CryptoSwift
+import CryptoKit
+import CommonCrypto
 import Security
 
 enum MRNGCryptoError: Error, LocalizedError {
@@ -110,24 +112,21 @@ struct MRNGCrypto {
         guard cipherWithTag.count >= 16 else { throw MRNGCryptoError.dataTooShort }
 
         // PBKDF2 with SHA1 — matches BouncyCastle Pkcs5S2ParametersGenerator
-        let passwordBytes = latin1Bytes(from: password)
-        let key = try PKCS5.PBKDF2(
-            password: passwordBytes,
-            salt: saltBytes,
-            iterations: params.kdfIterations,
-            keyLength: 32,
-            variant: .sha1
-        ).calculate()
+        let key = try deriveKey(password: password, salt: saltBytes, iterations: params.kdfIterations)
 
         guard params.engine == "AES" else {
             throw MRNGCryptoError.unsupportedEngine(params.engine)
         }
 
-        // AES-GCM: CryptoSwift .combined mode = ciphertext || tag.
-        // mRemoteNG passes the salt as associated data, so it's covered by the tag.
-        let gcm = GCM(iv: nonceBytes, additionalAuthenticatedData: saltBytes, mode: .combined)
-        let aes = try AES(key: key, blockMode: gcm, padding: .noPadding)
-        let plainBytes = try aes.decrypt(cipherWithTag)
+        // AES-GCM, ciphertext || 16-byte tag. mRemoteNG passes the salt as
+        // associated data, so it's covered by the tag.
+        let tagStart = cipherWithTag.count - 16
+        let box = try AES.GCM.SealedBox(
+            nonce: AES.GCM.Nonce(data: nonceBytes),
+            ciphertext: cipherWithTag[..<tagStart],
+            tag: cipherWithTag[tagStart...]
+        )
+        let plainBytes = try AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: saltBytes)
 
         guard let result = String(bytes: plainBytes, encoding: .utf8) else {
             throw MRNGCryptoError.decryptionFailed
@@ -167,6 +166,23 @@ struct MRNGCrypto {
         return data
     }
 
+    /// PBKDF2/HMAC-SHA1, 256-bit key. CommonCrypto rather than CryptoSwift: the
+    /// connection store is rewritten on every change and derives one key per secret.
+    private static func deriveKey(password: String, salt: [UInt8], iterations: Int) throws -> [UInt8] {
+        let passwordBytes = latin1Bytes(from: password).map { Int8(bitPattern: $0) }
+        var key = [UInt8](repeating: 0, count: 32)
+        let status = CCKeyDerivationPBKDF(
+            CCPBKDFAlgorithm(kCCPBKDF2),
+            passwordBytes, passwordBytes.count,
+            salt, salt.count,
+            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA1),
+            UInt32(max(iterations, 1)),
+            &key, key.count
+        )
+        guard status == kCCSuccess else { throw MRNGCryptoError.decryptionFailed }
+        return key
+    }
+
     // BouncyCastle Pkcs5PasswordToBytes: takes low byte of each char (Latin-1)
     private static func latin1Bytes(from string: String) -> [UInt8] {
         string.unicodeScalars.map { UInt8($0.value & 0xFF) }
@@ -184,19 +200,16 @@ struct MRNGCrypto {
         _ = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
         _ = SecRandomCopyBytes(kSecRandomDefault, nonceBytes.count, &nonceBytes)
 
-        let passwordBytes = latin1Bytes(from: effectivePassword(password))
-        let key = try PKCS5.PBKDF2(
-            password: passwordBytes,
-            salt: saltBytes,
-            iterations: params.kdfIterations,
-            keyLength: 32,
-            variant: .sha1
-        ).calculate()
+        let key = try deriveKey(
+            password: effectivePassword(password), salt: saltBytes, iterations: params.kdfIterations)
 
-        let plaintextBytes = Array(plaintext.utf8)
-        let gcm = GCM(iv: nonceBytes, additionalAuthenticatedData: saltBytes, mode: .combined)
-        let aes = try AES(key: key, blockMode: gcm, padding: .noPadding)
-        let ciphertextWithTag = try aes.encrypt(plaintextBytes)
+        let box = try AES.GCM.seal(
+            Data(plaintext.utf8),
+            using: SymmetricKey(data: key),
+            nonce: AES.GCM.Nonce(data: nonceBytes),
+            authenticating: saltBytes
+        )
+        let ciphertextWithTag = Array(box.ciphertext) + Array(box.tag)
 
         let output = Data(saltBytes + nonceBytes + ciphertextWithTag)
         return output.base64EncodedString()

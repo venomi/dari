@@ -2,6 +2,8 @@ import Foundation
 
 final class MRNGSerializer {
 
+    /// Produces an mRemoteNG connections file with full-file encryption: the node
+    /// tree is one encrypted value, so hostnames and usernames are not readable either.
     static func serialize(
         nodes: [ConnectionNode],
         params: MRNGEncryptionParams,
@@ -21,7 +23,7 @@ final class MRNGSerializer {
             ("EncryptionEngine", params.engine),
             ("BlockCipherMode", params.blockCipherMode),
             ("KdfIterations", String(params.kdfIterations)),
-            ("FullFileEncryption", "False"),
+            ("FullFileEncryption", "True"),
             ("Protected", protected),
             ("ConfVersion", String(format: "%.1f", confVersion))
         ] {
@@ -30,9 +32,16 @@ final class MRNGSerializer {
 
         doc.setRootElement(root)
 
-        for node in nodes {
-            root.addChild(try serializeNode(node, password: password, params: params))
-        }
+        // Same layout as mRemoteNG: the root's inner XML, encrypted as one value.
+        // Elements carry no text, so any line break or tab left in the markup sits in
+        // an attribute value, where a parser would otherwise fold it into a space.
+        let inner = try nodes
+            .map { try serializeNode($0, password: password, params: params).xmlString }
+            .joined()
+            .replacingOccurrences(of: "\r", with: "&#13;")
+            .replacingOccurrences(of: "\n", with: "&#10;")
+            .replacingOccurrences(of: "\t", with: "&#9;")
+        root.stringValue = try MRNGCrypto.encrypt(inner, password: password, params: params)
 
         return doc.xmlData(options: [.nodePrettyPrint])
     }

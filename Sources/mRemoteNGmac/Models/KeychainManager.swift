@@ -3,58 +3,49 @@ import Security
 
 enum KeychainManager {
     private static let service = "com.mremoteng.mac"
+    private static let storeKeyAccount = "connection-store-key"
 
-    // MARK: - Master password (per-file unlock)
-
-    static func saveMasterPassword(_ password: String, for fileURL: URL) {
-        save(account: "master:\(fileURL.path)", password: password)
+    enum Lookup {
+        case found(String)
+        case missing
+        /// The item may exist but could not be read (denied, locked keychain, …).
+        case unavailable(OSStatus)
     }
 
-    static func loadMasterPassword(for fileURL: URL) -> String? {
-        load(account: "master:\(fileURL.path)")
-    }
+    // MARK: - Connection store key
 
-    static func deleteMasterPassword(for fileURL: URL) {
-        delete(account: "master:\(fileURL.path)")
-    }
-
-    // MARK: - CRUD
-
-    private static func save(account: String, password: String) {
-        guard let data = password.data(using: .utf8) else { return }
+    static func loadStoreKey() -> Lookup {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var add = query
-            add[kSecValueData as String] = data
-            SecItemAdd(add as CFDictionary, nil)
-        }
-    }
-
-    private static func load(account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: storeKeyAccount,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data, let key = String(data: data, encoding: .utf8), !key.isEmpty else {
+                return .unavailable(errSecDecode)
+            }
+            return .found(key)
+        case errSecItemNotFound:
+            return .missing
+        default:
+            return .unavailable(status)
+        }
     }
 
-    private static func delete(account: String) {
-        let query: [String: Any] = [
+    /// Adds the key; never replaces an existing one, since that would orphan the store.
+    static func addStoreKey(_ key: String) -> OSStatus {
+        let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+            kSecAttrAccount as String: storeKeyAccount,
+            kSecAttrLabel as String: "mRemoteNG connection store key",
+            kSecValueData as String: Data(key.utf8)
         ]
-        SecItemDelete(query as CFDictionary)
+        return SecItemAdd(attributes as CFDictionary, nil)
     }
 }

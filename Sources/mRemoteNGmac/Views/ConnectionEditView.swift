@@ -130,17 +130,26 @@ struct ConnectionEditView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var state: AppState
 
-    let node: ConnectionNode
+    let request: ConnectionEditRequest
     @State private var draft: ConnectionDraft
     @State private var showPassword = false
 
-    init(node: ConnectionNode) {
-        self.node = node
-        _draft = State(initialValue: ConnectionDraft(from: node))
+    init(request: ConnectionEditRequest) {
+        self.request = request
+        _draft = State(initialValue: ConnectionDraft(from: request.node))
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            Text(request.isNew ? "New Connection" : request.node.name)
+                .font(.headline)
+                .lineLimit(1)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+
+            Divider()
+
+            // The form scrolls; the title and the buttons stay in view.
             Form {
                 generalSection
                 connectionSection
@@ -159,18 +168,26 @@ struct ConnectionEditView: View {
                 advancedSection
             }
             .formStyle(.grouped)
-            .navigationTitle(node.name.isEmpty ? "New Connection" : node.name)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .keyboardShortcut(.return)
-                }
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(request.isNew ? "Add" : "Save") { save() }
+                    .keyboardShortcut(.defaultAction)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .frame(minWidth: 520, minHeight: 600)
+        .frame(width: 560, height: sheetHeight)
+    }
+
+    /// A fixed height keeps the sheet on screen however many sections the protocol has.
+    private var sheetHeight: CGFloat {
+        let available = (NSScreen.main?.visibleFrame.height ?? 800) - 160
+        return max(360, min(640, available))
     }
 
     // MARK: - Form sections
@@ -310,9 +327,13 @@ struct ConnectionEditView: View {
         // Finalize in-progress IME composition (e.g. 한글) before reading the draft
         commitPendingTextInput()
         DispatchQueue.main.async {
-            draft.apply(to: node)
-            state.update(node)
-            state.objectWillChange.send()
+            draft.apply(to: request.node)
+            let node = request.node
+            node.name = node.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if node.name.isEmpty {
+                node.name = node.hostname.isEmpty ? "New Connection" : node.hostname
+            }
+            state.commitEdit(request)
             dismiss()
         }
     }
