@@ -1,4 +1,29 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// Sidebar drags carry the node id with a prefix, so text dragged in from other
+/// apps is never taken for a connection.
+enum SidebarDrag {
+    static let prefix = "mremoteng-node:"
+    static let types: [UTType] = [.utf8PlainText]
+
+    static func provider(for node: ConnectionNode) -> NSItemProvider {
+        NSItemProvider(object: (prefix + node.id) as NSString)
+    }
+
+    /// Reads the dragged node id and hands it over on the main queue.
+    static func loadNodeID(from providers: [NSItemProvider], _ handler: @escaping (String) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else {
+            return false
+        }
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            guard let text = object as? String, text.hasPrefix(prefix) else { return }
+            let id = String(text.dropFirst(prefix.count))
+            DispatchQueue.main.async { handler(id) }
+        }
+        return true
+    }
+}
 
 struct SidebarView: View {
     @EnvironmentObject var state: AppState
@@ -14,6 +39,19 @@ struct SidebarView: View {
             )
         }
         .listStyle(.sidebar)
+        // A List-level menu keeps single-click selection working; its primary
+        // action is the double-click.
+        .contextMenu(forSelectionType: String.self) { ids in
+            if ids.count == 1, let id = ids.first, let node = state.node(id: id) {
+                NodeContextMenu(node: node)
+            }
+        } primaryAction: { ids in
+            guard ids.count == 1, let id = ids.first, let node = state.node(id: id) else { return }
+            if !node.isFolder {
+                state.selectedNodeID = node.id
+                state.connect(node)
+            }
+        }
         .frame(minWidth: 220)
     }
 }
@@ -30,9 +68,11 @@ struct SidebarNodeList: View {
         ForEach(nodes) { node in
             SidebarNodeRow(node: node, movable: movable)
         }
-        .onMove { from, to in
-            guard movable else { return }
-            state.move(in: parent, from: from, to: to)
+        // Dropping between rows places the item there, at this folder's level.
+        .onInsert(of: movable ? SidebarDrag.types : []) { index, providers in
+            _ = SidebarDrag.loadNodeID(from: providers) { id in
+                state.move(nodeID: id, into: parent, at: index)
+            }
         }
     }
 }
@@ -43,6 +83,7 @@ struct SidebarNodeRow: View {
     @EnvironmentObject var state: AppState
     let node: ConnectionNode
     let movable: Bool
+    @State private var isDropTarget = false
 
     var body: some View {
         if node.isFolder {
@@ -56,16 +97,30 @@ struct SidebarNodeRow: View {
         }
     }
 
-    // The menu belongs to the row's own label. On the DisclosureGroup it would
-    // also cover every row inside the folder, and act on the folder instead.
     private var label: some View {
         NodeRow(node: node)
-            .contentShape(Rectangle())
-            .contextMenu { nodeContextMenu }
+            // List's own drag hook; .onDrag would take the click and stop selection.
+            .itemProvider { movable ? SidebarDrag.provider(for: node) : nil }
+            // Dropping onto a folder puts the item at the end of that folder.
+            .onDrop(of: node.isFolder && movable ? SidebarDrag.types : [], isTargeted: $isDropTarget) { providers in
+                SidebarDrag.loadNodeID(from: providers) { id in
+                    state.move(nodeID: id, into: node)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.accentColor.opacity(isDropTarget ? 0.25 : 0))
+            )
     }
+}
 
-    @ViewBuilder
-    private var nodeContextMenu: some View {
+// MARK: - Context menu
+
+struct NodeContextMenu: View {
+    @EnvironmentObject var state: AppState
+    let node: ConnectionNode
+
+    var body: some View {
         if node.isFolder {
             Button("New Connection…") { state.beginNewConnection(in: node) }
             Button("New Folder") { state.beginNewFolder(in: node) }

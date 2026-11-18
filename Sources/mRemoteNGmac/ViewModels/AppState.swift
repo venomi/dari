@@ -57,6 +57,10 @@ final class AppState: ObservableObject {
         return findNode(id: id, in: rootNodes)
     }
 
+    func node(id: String) -> ConnectionNode? {
+        findNode(id: id, in: rootNodes)
+    }
+
     /// Where new items go: the selected folder, or the folder holding the selected connection.
     var selectedContainer: ConnectionNode? {
         guard let node = selectedNode else { return nil }
@@ -219,13 +223,44 @@ final class AppState: ObservableObject {
         }
     }
 
-    func move(in parent: ConnectionNode?, from: IndexSet, to: Int) {
-        if let parent = parent.flatMap(liveNode) {
-            parent.children.move(fromOffsets: from, toOffset: to)
-        } else {
-            rootNodes.move(fromOffsets: from, toOffset: to)
+    /// Moves the node with `nodeID` into `destination` (nil is the top level), before
+    /// the item at `index`, or at the end when `index` is nil. Returns false when the
+    /// move is not allowed: a folder cannot go inside itself or one of its subfolders.
+    @discardableResult
+    func move(nodeID: String, into destination: ConnectionNode?, at index: Int? = nil) -> Bool {
+        guard let node = findNode(id: nodeID, in: rootNodes) else { return false }
+        let target = destination.flatMap(liveNode)
+        if destination != nil && target == nil { return false }
+        var ancestor = target
+        while let current = ancestor {
+            if current === node { return false }
+            ancestor = current.parent
         }
+
+        let oldSiblings = node.parent?.children ?? rootNodes
+        let oldIndex = oldSiblings.firstIndex { $0 === node }
+        let sameParent = node.parent === target
+        var insertAt = index ?? (target?.children.count ?? rootNodes.count)
+        // Removing the node first shifts the later items up by one.
+        if sameParent, let oldIndex, oldIndex < insertAt { insertAt -= 1 }
+        if sameParent && oldIndex == insertAt { return false }
+
+        if let parent = node.parent {
+            parent.children.removeAll { $0 === node }
+        } else {
+            rootNodes.removeAll { $0 === node }
+        }
+        if let target {
+            target.children.insert(node, at: min(max(insertAt, 0), target.children.count))
+            node.parent = target
+            target.objectWillChange.send()
+        } else {
+            rootNodes.insert(node, at: min(max(insertAt, 0), rootNodes.count))
+            node.parent = nil
+        }
+        selectedNodeID = node.id
         persist()
+        return true
     }
 
     /// Asks first, then removes exactly this node (a folder goes with its contents).
