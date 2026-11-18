@@ -1,20 +1,22 @@
 # mRemoteNG for macOS
 
 A native macOS client for mRemoteNG connections. It keeps its own encrypted connection list and imports and exports mRemoteNG files (`confCons.xml` and backups exported on Windows).
-RDP sessions run inside the app, as tabs in the detail pane, using an embedded FreeRDP 3 engine.
-Other protocols are handed off to macOS apps (Screen Sharing for VNC, Terminal for SSH/Telnet, the browser for HTTP/S).
+RDP and VNC sessions run inside the app, as tabs in the detail pane, using embedded FreeRDP 3 and LibVNCClient engines.
+Other protocols are handed off to macOS apps (Terminal for SSH/Telnet, the browser for HTTP/S).
 
 ## Requirements
 
 - macOS 13 or later, Xcode (Swift 5.9+)
 - FreeRDP 3: `brew install freerdp pkg-config`
   - Installed somewhere other than Homebrew? Set `FREERDP_PREFIX` to its install prefix.
+- LibVNCClient: `brew install libvncserver`
+  - Installed somewhere other than Homebrew? Set `LIBVNC_PREFIX` to its install prefix.
 
 ## Build
 
 ```sh
 swift build                 # debug build
-./build-app.sh              # release mRemoteNG.app + zip, FreeRDP dylibs bundled into Contents/Frameworks
+./build-app.sh              # release mRemoteNG.app + zip, FreeRDP and LibVNCClient dylibs bundled into Contents/Frameworks
 ```
 
 `build-app.sh` signs with a Developer ID certificate when one is in the keychain, otherwise ad-hoc.
@@ -29,10 +31,12 @@ swift build                 # debug build
 ## Layout
 
 - `Sources/CFreeRDPBridge/`: small C facade over libfreerdp3 (session thread, frame buffer, input)
-- `Sources/mRemoteNGmac/RDP/`: Swift session wrapper, render/input view, tab manager
+- `Sources/CVNCBridge/`: small C facade over LibVNCClient (session thread, frame buffer, input)
+- `Sources/mRemoteNGmac/RDP/`, `VNC/`: Swift session wrappers and input views for each protocol
+- `Sources/mRemoteNGmac/Sessions/`: tab manager and the shared render view
 - `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/mRemoteNGmac/Models/ConnectionStore.swift`: the encrypted connection list
-- `scripts/bundle-dylibs.py`: copies the FreeRDP dependency closure into the app bundle
+- `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
 
 ## RDP features
 
@@ -46,8 +50,21 @@ swift build                 # debug build
 - Retina: sessions render at native pixel density with Windows scaling at 200%; toggle with Session ▸ Use Retina Resolution
 - Korean input: with a Korean input source enabled on the Mac, sessions request the Korean layout and a Korean 103/106-key keyboard so the remote Windows IME composes Hangul. Han/Eng: tap right ⌘, the Han/Eng key on Apple Korean keyboards, or Caps Lock when Session ▸ Caps Lock Switches Korean/English is on
 
+## VNC features
+
+- Connects to Macs (Screen Sharing or Remote Management turned on) and to Linux or other VNC servers; use the VNC or ARD protocol
+- Sign-in with a VNC password or, for Macs, an account name and password; saved credentials are used first, otherwise the app asks
+- The remote desktop keeps its own size and is scaled to fit the tab
+- Remote pointer shapes where the server sends them
+- Clipboard text in both directions (UTF-8 with servers that support the extended clipboard, Latin-1 otherwise)
+- "View Only" sends no input
+- Speed settings per connection: Image Quality (Fast, Balanced, High: the JPEG quality of the Tight encoding), Encoding, Compression and Colors (Thousands halves the data with little visible loss; 256 colors sends the least). mRemoteNG's default encoding value, Hextile, is treated as Automatic. Image Quality and Thousands of colors are saved in this app's own `VNCImageQuality` and `VNC16BitColor` attributes, which mRemoteNG on Windows drops when it saves the file
+- Keyboard: for a Mac, ⌘ and ⌥ are the remote Command and Option keys. For other servers ⌘ acts as Ctrl in shortcuts (⌘C sends Ctrl+C) and as the Super key when tapped alone, right ⌘ tapped alone sends Han/Eng, and ⌥ is Alt. Text is composed by the remote computer's input method
+
 ## Known limitations
 
 - Microphone, printer, port and smart card redirection are not supported.
 - Files copied on the server are only offered on the Mac, not to other open sessions; files copied from a server can no longer be pasted once that session disconnects or the server copies something else.
+- VNC: no file transfer, audio or remote resize; the Auth Mode and proxy settings are not used.
+- LibVNCClient is GPL-2.0-or-later, so a distributed build falls under the GPL.
 - The Homebrew FreeRDP build pulls in ffmpeg (including GPL x264/x265) and targets the build machine's macOS version; build FreeRDP from source without ffmpeg/X11 before distributing.

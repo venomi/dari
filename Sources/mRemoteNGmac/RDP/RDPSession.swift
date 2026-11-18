@@ -24,13 +24,6 @@ enum RDPCertificateDecision {
     }
 }
 
-/// Remote pointer shape. Image pixels are remote desktop pixels.
-enum RDPCursor {
-    case arrow
-    case hidden
-    case image(CGImage, hotSpot: CGPoint)
-}
-
 /// Remote clipboard contents fetched from the server.
 enum RDPClipboardContent {
     case text(String)
@@ -91,12 +84,12 @@ protocol RDPSessionDelegate: AnyObject {
                     completion: @escaping (RDPCertificateDecision) -> Void)
     func rdpSession(_ session: RDPSession, needsCredentialsForGateway gateway: Bool,
                     current: RDPCredentials, completion: @escaping (RDPCredentials?) -> Void)
-    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RDPCursor)
+    func rdpSession(_ session: RDPSession, didChangeCursor cursor: RemoteCursor)
 }
 
 /// Swift owner of one embedded FreeRDP connection. The FreeRDP event loop runs on
 /// its own thread; this object keeps itself alive until that thread has finished.
-final class RDPSession {
+final class RDPSession: ClipboardSession {
     weak var delegate: RDPSessionDelegate?
     /// Connection name, for messages about this session.
     let displayName: String
@@ -162,7 +155,7 @@ final class RDPSession {
         }
 
         callbacks.on_cursor = { ud, kind, pixels, w, h, hotX, hotY in
-            let cursor: RDPCursor
+            let cursor: RemoteCursor
             switch kind {
             case MRDP_CURSOR_HIDDEN: cursor = .hidden
             case MRDP_CURSOR_IMAGE:

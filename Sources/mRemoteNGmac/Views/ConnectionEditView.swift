@@ -39,6 +39,10 @@ struct ConnectionDraft {
     // VNC
     var vncAuthMode: String
     var vncViewOnly: Bool
+    var vncEncoding: VNCEncoding
+    var vncCompression: VNCCompression
+    var vncColors: VNCColors
+    var vncImageQuality: VNCImageQuality
     // SSH
     var sshOptions: String
     // Misc
@@ -80,6 +84,10 @@ struct ConnectionDraft {
         rdGatewayDomain = node.rdGatewayDomain
         vncAuthMode = node.vncAuthMode
         vncViewOnly = node.vncViewOnly
+        vncEncoding = node.vncEncoding
+        vncCompression = node.vncCompression
+        vncColors = node.vncColors
+        vncImageQuality = node.vncImageQuality
         sshOptions = node.sshOptions
         macAddress = node.macAddress
         userField = node.userField
@@ -120,6 +128,10 @@ struct ConnectionDraft {
         node.rdGatewayDomain = rdGatewayDomain
         node.vncAuthMode = vncAuthMode
         node.vncViewOnly = vncViewOnly
+        node.vncEncoding = vncEncoding
+        node.vncCompression = vncCompression
+        node.vncColors = vncColors
+        node.vncImageQuality = vncImageQuality
         node.sshOptions = sshOptions
         node.macAddress = macAddress
         node.userField = userField
@@ -305,6 +317,22 @@ struct ConnectionEditView: View {
                 Text("VNC Auth").tag("AuthVNC")
                 Text("Windows Auth").tag("AuthWin")
             }
+            Picker("Image Quality", selection: $draft.vncImageQuality) {
+                ForEach(VNCImageQuality.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .help("JPEG quality of the Tight encoding. Lower is faster on slow connections.")
+            Picker("Encoding", selection: $draft.vncEncoding) {
+                ForEach(VNCEncoding.allCases) { Text($0.title).tag($0) }
+            }
+            .help("Automatic picks the best encoding the server offers. Tight suits slow connections, Raw a fast local network.")
+            Picker("Compression", selection: $draft.vncCompression) {
+                ForEach(VNCCompression.allCases) { Text($0.title).tag($0) }
+            }
+            .help("Higher levels send less data and use more CPU.")
+            Picker("Colors", selection: $draft.vncColors) {
+                ForEach(VNCColors.allCases) { Text($0.title).tag($0) }
+            }
+            .help("Fewer colors send less data. Thousands halves it with little visible loss.")
         }
     }
 
