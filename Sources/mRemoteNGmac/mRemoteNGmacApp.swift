@@ -28,7 +28,13 @@ struct mRemoteNGmacApp: App {
             CommandMenu("Session") {
                 RetinaResolutionToggle()
                 CapsLockHangulToggle()
+                Divider()
+                TerminalTextSizeCommands()
             }
+        }
+
+        Settings {
+            SettingsView()
         }
     }
 }

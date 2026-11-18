@@ -154,10 +154,22 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
 final class SSHTerminalView: LocalProcessTerminalView {
     var onCloseRequest: (() -> Void)?
     var onOutput: ((ArraySlice<UInt8>) -> Void)?
+    private var defaultsObserver: NSObjectProtocol?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        font = TerminalSettings.font()
+        // Settings and the text size commands change the font of open tabs too;
+        // the new grid size reaches ssh as a window size change.
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let wanted = TerminalSettings.font()
+            if wanted.fontName != self.font.fontName || wanted.pointSize != self.font.pointSize {
+                self.font = wanted
+            }
+        }
         nativeBackgroundColor = NSColor(white: 0.08, alpha: 1)
         nativeForegroundColor = NSColor(white: 0.9, alpha: 1)
         // Like Terminal.app: ⌥ types special characters instead of acting as Meta.
@@ -166,6 +178,10 @@ final class SSHTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    deinit {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
     }
 
     override func viewDidMoveToWindow() {
@@ -183,6 +199,11 @@ final class SSHTerminalView: LocalProcessTerminalView {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
                 onCloseRequest?()
+                return true
+            }
+            // ⌘= without Shift, as in Terminal; the Session menu has ⌘+.
+            if flags == .command, event.charactersIgnoringModifiers == "=" {
+                TerminalSettings.changeSize(by: 1)
                 return true
             }
         }

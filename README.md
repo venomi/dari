@@ -68,6 +68,7 @@ swift build                 # debug build
 - Runs `/usr/bin/ssh` in a terminal tab, so host keys (`~/.ssh/known_hosts`), keys, the ssh agent and `~/.ssh/config` work as in Terminal; host key questions are answered in the tab
 - A saved password is typed at ssh's own password prompt (`user@host's password:` or `(user@host) Password:`), once per connection; if it is refused, or the prompt names another host (for example through a `~/.ssh/config` alias), the prompt is left to you. Prompts from the server, such as sudo's, never get it
 - SSH Options are passed to ssh as extra command-line options (`-A -o ServerAliveInterval=30`)
+- Font and size in Settings (⌘,) ▸ Terminal, for all SSH tabs including open ones; ⌘+ and ⌘- (Session menu) change the size and ⌘0 resets it to 13 pt
 - Copy and paste with ⌘C and ⌘V, ⌘W closes the tab; ⌥ types special characters as in Terminal rather than acting as Meta
 - Logging out closes the tab; when ssh itself fails (refused, timed out, connection lost) the tab stays open with ssh's message and a Reconnect button
 
