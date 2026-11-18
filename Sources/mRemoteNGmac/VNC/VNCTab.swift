@@ -10,6 +10,15 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
     private var sentSavedCredentials = false
     /// The server turned the saved credentials down, so ask instead of resending them.
     private var savedCredentialsRejected = false
+    private var resizeWork: DispatchWorkItem?
+    /// Whether this connection's pointer scale has been worked out yet.
+    private var cursorScaleDecided = false
+
+    /// mRemoteNG's "Automatic Resize": the remote desktop follows the tab size
+    /// on servers that allow it. Others, and Smart Size, scale the desktop instead.
+    private var followsViewSize: Bool {
+        node.automaticResize && node.resolution != .SmartSize && !node.vncViewOnly
+    }
 
     override init(node: ConnectionNode, manager: SessionManager) {
         super.init(node: node, manager: manager)
@@ -17,6 +26,25 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
             guard let self else { return }
             self.manager?.close(self)
         }
+        sessionView.onGeometryChange = { [weak self] in self?.scheduleRemoteResize() }
+    }
+
+    /// Debounced so a live window resize sends one size, not dozens.
+    private func scheduleRemoteResize() {
+        guard followsViewSize, session != nil else { return }
+        resizeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.updateRemoteSize() }
+        resizeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// Asks for a desktop the size of the tab, in points: VNC has no way to tell
+    /// the server about Retina scaling, so a pixel-sized desktop would have tiny text.
+    override func updateRemoteSize() {
+        guard followsViewSize, let session else { return }
+        let size = sessionView.bounds.size
+        guard size.width >= 100, size.height >= 100 else { return }
+        session.requestDesktopSize(width: min(Int(size.width), 8192), height: min(Int(size.height), 8192))
     }
 
     override func start() throws {
@@ -25,18 +53,23 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
         }
         session.delegate = self
         sessionView.remoteCursor = .arrow
+        sessionView.cursorScale = 1
+        cursorScaleDecided = false
         sessionView.remoteIsMac = node.protocol_ == .ARD
         if node.redirectClipboard && !node.vncViewOnly { RDPClipboard.shared.register(session) }
         sessionView.session = session
         self.session = session
         sentSavedCredentials = false
         status = .connecting
+        // Sent once the server shows it can resize (in its first update).
+        updateRemoteSize()
         guard session.start() else {
             throw LaunchError.scriptFailed("Could not start VNC connection thread")
         }
     }
 
     override func disconnect() {
+        resizeWork?.cancel()
         if let session { RDPClipboard.shared.unregister(session) }
         session?.delegate = nil
         session?.disconnect()
@@ -55,6 +88,13 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
     }
 
     func vncSession(_ session: VNCSession, didChangeCursor cursor: RemoteCursor) {
+        // macOS Screen Sharing sends the desktop in points but pointers at the
+        // remote display's scale. The first pointer, normally the arrow (14x20
+        // points), shows which: 28x40 pixels on a Retina display.
+        if !cursorScaleDecided, case .image(let image, _) = cursor {
+            cursorScaleDecided = true
+            sessionView.cursorScale = session.isAppleServer && image.height >= 32 ? 2 : 1
+        }
         sessionView.remoteCursor = cursor
     }
 

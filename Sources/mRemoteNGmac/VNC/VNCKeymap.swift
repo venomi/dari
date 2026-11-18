@@ -14,6 +14,9 @@ enum VNCKeymap {
         static let superLeft: UInt32 = 0xFFEB
         static let superRight: UInt32 = 0xFFEC
         static let hangul: UInt32 = 0xFF31
+        static let space: UInt32 = 0x0020
+        static let returnKey: UInt32 = 0xFF0D
+        static let tab: UInt32 = 0xFF09
     }
 
     /// Keys that have no character, by NSEvent.keyCode.
@@ -56,7 +59,7 @@ enum VNCKeymap {
         return keysym(for: scalar)
     }
 
-    private static func keysym(for scalar: UnicodeScalar) -> UInt32 {
+    static func keysym(for scalar: UnicodeScalar) -> UInt32 {
         // Latin-1 keysyms equal their code points; the rest use the Unicode range.
         let value = scalar.value
         return (0x20...0x7E).contains(value) || (0xA0...0xFF).contains(value) ? value : 0x0100_0000 | value

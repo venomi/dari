@@ -1,4 +1,6 @@
 import AppKit
+import os
+import IOSurface
 import CVNCBridge
 
 /// Draws a VNCSession's frame buffer and forwards mouse/keyboard input to it.
@@ -11,11 +13,31 @@ final class VNCSessionView: RemoteDesktopView {
             refresh()
         }
     }
-    /// The remote computer is a Mac: ⌘ and ⌥ are sent as its Command and Option.
-    /// Otherwise ⌘ acts as Ctrl for shortcuts (⌘C → Ctrl+C) and as the Super key
-    /// when tapped alone, right ⌘ tapped alone sends Han/Eng, and ⌥ is Alt.
-    var remoteIsMac = false
+    /// The remote computer is a Mac: ⌘ and ⌥ are sent as its Command and Option,
+    /// and text is composed here (see VNCSessionView+TextInput). Otherwise ⌘ acts
+    /// as Ctrl for shortcuts (⌘C → Ctrl+C) and as the Super key when tapped alone,
+    /// ⌥ is Alt, and the remote input method composes text. Either way right ⌘
+    /// tapped alone switches Korean/English (see switchInputSource).
+    var remoteIsMac = false {
+        didSet { if remoteIsMac != oldValue { commitComposition() } }
+    }
 
+    // Local composition for Mac remotes (VNCSessionView+TextInput).
+    var markedText = ""
+    /// The key event being interpreted by the input method, for doCommand(by:).
+    var interpretingEvent: NSEvent?
+    lazy var compositionLabel: NSTextField = {
+        let label = NSTextField(labelWithString: "")
+        label.font = .systemFont(ofSize: 18)
+        label.textColor = .white
+        label.drawsBackground = true
+        label.backgroundColor = NSColor.black.withAlphaComponent(0.75)
+        label.isHidden = true
+        addSubview(label)
+        return label
+    }()
+
+    static let log = Logger(subsystem: "com.mremoteng.mac", category: "vnc")
     private var buttons: UInt8 = 0
     private var wheelRemainder = CGPoint.zero
 
@@ -39,6 +61,7 @@ final class VNCSessionView: RemoteDesktopView {
         static let capsLock: UInt16 = 0x39
         static let leftOption: UInt16 = 0x3A
         static let rightOption: UInt16 = 0x3D
+        static let hanEng: UInt16 = 0x68    // Han/Eng on Apple Korean keyboards
         static let modifiers: [UInt16: (flag: NSEvent.ModifierFlags, keysym: UInt32)] = [
             0x38: (.shift, VNCKeymap.Keysym.shiftLeft),
             0x3C: (.shift, VNCKeymap.Keysym.shiftRight),
@@ -49,7 +72,7 @@ final class VNCSessionView: RemoteDesktopView {
         ]
     }
 
-    override func makeFrameImage() -> CGImage? { session?.makeImage() }
+    override func makeFrameSurface() -> IOSurfaceRef? { session?.frameSurface() }
 
     // MARK: - Mouse
 
@@ -59,11 +82,13 @@ final class VNCSessionView: RemoteDesktopView {
     }
 
     private func button(_ event: NSEvent, _ mask: Int, down: Bool) {
+        if commandDown { commandUsedForShortcut = true }   // ⌘-click is not a tap
         if down { buttons |= UInt8(mask) } else { buttons &= ~UInt8(mask) }
         sendPointer(event)
     }
 
     override func mouseDown(with event: NSEvent) {
+        commitComposition()   // a click moves the remote caret; finish the syllable first
         window?.makeFirstResponder(self)
         button(event, MVNC_BUTTON_LEFT, down: true)
     }
@@ -79,6 +104,7 @@ final class VNCSessionView: RemoteDesktopView {
     override func otherMouseDragged(with event: NSEvent) { sendPointer(event) }
 
     override func scrollWheel(with event: NSEvent) {
+        if commandDown { commandUsedForShortcut = true }
         // VNC scrolls in whole wheel clicks; trackpads report fine-grained points.
         let divisor: CGFloat = event.hasPreciseScrollingDeltas ? 20 : 1
         wheelRemainder.y += event.scrollingDeltaY / divisor
@@ -102,6 +128,18 @@ final class VNCSessionView: RemoteDesktopView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
+        if remoteIsMac {
+            // The Han/Eng key switches this Mac's input source by itself.
+            if event.keyCode == MacKey.hanEng { return }
+            // Typing goes through this Mac's input method; ⌘ and ⌃ shortcuts do not.
+            if !commandDown && !event.modifierFlags.contains(.control) {
+                interpretingEvent = event
+                interpretKeyEvents([event])
+                interpretingEvent = nil
+                return
+            }
+            commitComposition()   // finish the syllable before the shortcut
+        }
         guard let keysym = VNCKeymap.keysym(for: event) else { return }
         if commandDown {
             sendCommandShortcut(keysym)
@@ -151,9 +189,24 @@ final class VNCSessionView: RemoteDesktopView {
         session?.key(keysym, down: down)
     }
 
-    private func tap(_ keysym: UInt32) {
+    func tap(_ keysym: UInt32) {
         session?.key(keysym, down: true)
         session?.key(keysym, down: false)
+    }
+
+    /// Switches between Korean and English. Windows and Linux compose text in
+    /// their own input method and take the Hangul key. macOS Screen Sharing types
+    /// the characters it receives without its input method, so for a Mac the text
+    /// is composed here and the switch is this Mac's input source.
+    private func switchInputSource() {
+        if remoteIsMac {
+            commitComposition()
+            let switched = LocalInputSource.toggleKorean()
+            Self.log.log("Korean/English switch: local input source \(switched ? "toggled" : "unchanged", privacy: .public) (Mac)")
+        } else {
+            Self.log.log("Korean/English switch: sending Hangul")
+            tap(VNCKeymap.Keysym.hangul)
+        }
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -163,6 +216,7 @@ final class VNCSessionView: RemoteDesktopView {
         switch code {
         case MacKey.leftCommand, MacKey.rightCommand:
             if flags.contains(.command) {
+                commitComposition()
                 commandDown = true
                 commandUsedForShortcut = false
                 commandKeyCode = code
@@ -172,14 +226,17 @@ final class VNCSessionView: RemoteDesktopView {
                 endCommand()
             }
         case MacKey.capsLock:
+            // For a Mac, Caps Lock as Han/Eng already switched this Mac's input
+            // source, which composes the text; the remote needs nothing.
+            if remoteIsMac && RDPKeyboard.capsLockSendsHangul { return }
             // macOS reports the lock state, not the key, so send one tap per change.
-            if !remoteIsMac && RDPKeyboard.capsLockSendsHangul {
+            if RDPKeyboard.capsLockSendsHangul {
                 // When macOS uses Caps Lock to switch input sources it can report
                 // one tap twice; a second toggle would undo the first.
                 let now = Date()
                 guard now.timeIntervalSince(lastCapsLockHangul) > 0.3 else { return }
                 lastCapsLockHangul = now
-                tap(VNCKeymap.Keysym.hangul)
+                switchInputSource()
             } else {
                 tap(VNCKeymap.Keysym.capsLock)
             }
@@ -199,6 +256,7 @@ final class VNCSessionView: RemoteDesktopView {
         commandDown = false
         if remoteIsMac {
             setModifier(VNCKeymap.Keysym.altLeft, down: false)
+            if !commandUsedForShortcut && commandKeyCode == MacKey.rightCommand { switchInputSource() }
             return
         }
         if injectedControl {
@@ -220,6 +278,7 @@ final class VNCSessionView: RemoteDesktopView {
     }
 
     override func resignFirstResponder() -> Bool {
+        commitComposition()
         releaseAllKeys()
         return super.resignFirstResponder()
     }

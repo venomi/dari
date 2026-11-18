@@ -42,6 +42,8 @@ let package = Package(
             linkerSettings: [
                 .unsafeFlags(["-L\(libvncPrefix)/lib"]),
                 .linkedLibrary("vncclient"),
+                .linkedFramework("IOSurface"),
+                .linkedFramework("CoreGraphics"),
             ]
         ),
         .executableTarget(

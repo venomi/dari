@@ -39,6 +39,7 @@ struct ConnectionDraft {
     // VNC
     var vncAuthMode: String
     var vncViewOnly: Bool
+    var automaticResize: Bool
     var vncEncoding: VNCEncoding
     var vncCompression: VNCCompression
     var vncColors: VNCColors
@@ -84,6 +85,7 @@ struct ConnectionDraft {
         rdGatewayDomain = node.rdGatewayDomain
         vncAuthMode = node.vncAuthMode
         vncViewOnly = node.vncViewOnly
+        automaticResize = node.automaticResize
         vncEncoding = node.vncEncoding
         vncCompression = node.vncCompression
         vncColors = node.vncColors
@@ -128,6 +130,7 @@ struct ConnectionDraft {
         node.rdGatewayDomain = rdGatewayDomain
         node.vncAuthMode = vncAuthMode
         node.vncViewOnly = vncViewOnly
+        node.automaticResize = automaticResize
         node.vncEncoding = vncEncoding
         node.vncCompression = vncCompression
         node.vncColors = vncColors
@@ -313,6 +316,8 @@ struct ConnectionEditView: View {
     private var vncSection: some View {
         Section("VNC Settings") {
             Toggle("View Only", isOn: $draft.vncViewOnly)
+            Toggle("Resize Remote Desktop to Fit the Tab", isOn: $draft.automaticResize)
+                .help("For servers that allow it (ExtendedDesktopSize, e.g. TigerVNC). Other servers keep their size and the desktop is scaled to fit.")
             Picker("Auth Mode", selection: $draft.vncAuthMode) {
                 Text("VNC Auth").tag("AuthVNC")
                 Text("Windows Auth").tag("AuthWin")

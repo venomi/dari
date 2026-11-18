@@ -56,12 +56,14 @@ swift build                 # debug build
 
 - Connects to Macs (Screen Sharing or Remote Management turned on) and to Linux or other VNC servers; use the VNC or ARD protocol
 - Sign-in with a VNC password or, for Macs, an account name and password; saved credentials are used first, otherwise the app asks
-- The remote desktop keeps its own size and is scaled to fit the tab
+- With Automatic Resize on (the default; "Resize Remote Desktop to Fit the Tab" in the VNC settings), the remote desktop follows the tab size, in points, on servers that offer the ExtendedDesktopSize extension (e.g. TigerVNC). Other servers, and Smart Size, keep their size and the desktop is scaled to fit the tab. Frames are decoded on the session thread into shared GPU memory (two IOSurfaces, swapped per update) and scaled by Core Animation, so the main thread does no per-frame copying or drawing, even for 5K/6K Macs
 - Remote pointer shapes where the server sends them
 - Clipboard text in both directions (UTF-8 with servers that support the extended clipboard, Latin-1 otherwise)
 - "View Only" sends no input
 - Speed settings per connection: Image Quality (Fast, Balanced, High: the JPEG quality of the Tight encoding), Encoding, Compression and Colors (Thousands halves the data with little visible loss; 256 colors sends the least). mRemoteNG's default encoding value, Hextile, is treated as Automatic. Image Quality and Thousands of colors are saved in this app's own `VNCImageQuality` and `VNC16BitColor` attributes, which mRemoteNG on Windows drops when it saves the file
 - Keyboard: for a Mac, ⌘ and ⌥ are the remote Command and Option keys. For other servers ⌘ acts as Ctrl in shortcuts (⌘C sends Ctrl+C) and as the Super key when tapped alone, right ⌘ tapped alone sends Han/Eng, and ⌥ is Alt. Text is composed by the remote computer's input method
+- Korean and other composed text on a Mac: macOS Screen Sharing types the characters it receives without running its own input method, so the text is composed by this Mac's input method and the finished characters are sent (Unicode keysyms); the syllable being composed shows at the bottom of the session until it is finished. Switch Korean/English on this Mac as usual (Caps Lock, the Han/Eng key, or right ⌘ tapped alone); the remote Mac's input source does not matter
+- Pointers from a Retina Mac, which Screen Sharing sends at twice the desktop's scale, are shown at their real size
 
 ## SSH features
 
@@ -76,6 +78,6 @@ swift build                 # debug build
 
 - Microphone, printer, port and smart card redirection are not supported.
 - Files copied on the server are only offered on the Mac, not to other open sessions; files copied from a server can no longer be pasted once that session disconnects or the server copies something else.
-- VNC: no file transfer, audio or remote resize; the Auth Mode and proxy settings are not used.
+- VNC: no file transfer or audio; remote resize only on servers with ExtendedDesktopSize; the Auth Mode and proxy settings are not used.
 - LibVNCClient is GPL-2.0-or-later, so a distributed build falls under the GPL.
 - The Homebrew FreeRDP build pulls in ffmpeg (including GPL x264/x265) and targets the build machine's macOS version; build FreeRDP from source without ffmpeg/X11 before distributing.

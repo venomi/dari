@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import IOSurface
 import CVNCBridge
 
 /// All delegate calls arrive on the main queue.
@@ -127,24 +128,18 @@ final class VNCSession: ClipboardSession {
 
     // MARK: - Frame
 
-    /// Snapshot of the current remote desktop, or nil before the first frame.
-    func makeImage() -> CGImage? {
+    /// The newest complete frame, or nil before the first one. The surface is
+    /// not written again while it is the newest one handed out.
+    func frameSurface() -> IOSurfaceRef? {
         guard let handle else { return nil }
         redrawLock.lock(); redrawPending = false; redrawLock.unlock()
+        return mvnc_copy_frame_surface(handle)
+    }
 
-        var width: UInt32 = 0, height: UInt32 = 0, stride: UInt32 = 0
-        defer { mvnc_unlock_frame(handle) }
-        guard let buffer = mvnc_lock_frame(handle, &width, &height, &stride), width > 0, height > 0 else {
-            return nil
-        }
-        let context = CGContext(
-            data: UnsafeMutableRawPointer(mutating: buffer),
-            width: Int(width), height: Int(height),
-            bitsPerComponent: 8, bytesPerRow: Int(stride),
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-        )
-        return context?.makeImage()
+    /// Asks the server for a desktop of this size, if it supports resizing.
+    func requestDesktopSize(width: Int, height: Int) {
+        guard let handle else { return }
+        mvnc_request_desktop_size(handle, UInt16(clamping: width), UInt16(clamping: height))
     }
 
     // MARK: - Input
