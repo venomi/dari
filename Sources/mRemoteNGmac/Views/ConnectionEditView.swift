@@ -339,6 +339,7 @@ struct ConnectionEditView: View {
     private var sshSection: some View {
         Section("SSH Settings") {
             TextField("SSH Options", text: $draft.sshOptions)
+                .help("Extra ssh command-line options, for example: -A -o ServerAliveInterval=30")
         }
     }
 

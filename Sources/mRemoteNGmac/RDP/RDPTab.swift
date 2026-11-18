@@ -3,7 +3,7 @@ import AppKit
 /// One embedded RDP connection and its view.
 final class RDPTab: SessionTab, RDPSessionDelegate {
     let sessionView = RDPSessionView()
-    override var view: RemoteDesktopView { sessionView }
+    override var view: NSView { sessionView }
 
     private var session: RDPSession?
     private var resizeWork: DispatchWorkItem?

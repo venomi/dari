@@ -104,7 +104,7 @@ struct SessionTabContentView: View {
     let manager: SessionManager
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: tab.noticeAlignment) {
             SessionViewContainer(view: tab.view)
                 .id(tab.id)
 
@@ -135,6 +135,7 @@ struct SessionTabContentView: View {
                 }
                 .padding(24)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                .padding(16)
             }
         }
         .background(Color.black)
@@ -144,8 +145,8 @@ struct SessionTabContentView: View {
 /// Hosts a session's long-lived NSView; the view is owned by its SessionTab so it
 /// survives switching between tabs.
 struct SessionViewContainer: NSViewRepresentable {
-    let view: RemoteDesktopView
+    let view: NSView
 
-    func makeNSView(context: Context) -> RemoteDesktopView { view }
-    func updateNSView(_ nsView: RemoteDesktopView, context: Context) {}
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }

@@ -3,7 +3,7 @@ import AppKit
 /// One embedded VNC connection (VNC or Apple Remote Desktop) and its view.
 final class VNCTab: SessionTab, VNCSessionDelegate {
     let sessionView = VNCSessionView()
-    override var view: RemoteDesktopView { sessionView }
+    override var view: NSView { sessionView }
 
     private var session: VNCSession?
     /// The saved credentials were sent for the current attempt.

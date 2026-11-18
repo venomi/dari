@@ -1,8 +1,8 @@
 # mRemoteNG for macOS
 
 A native macOS client for mRemoteNG connections. It keeps its own encrypted connection list and imports and exports mRemoteNG files (`confCons.xml` and backups exported on Windows).
-RDP and VNC sessions run inside the app, as tabs in the detail pane, using embedded FreeRDP 3 and LibVNCClient engines.
-Other protocols are handed off to macOS apps (Terminal for SSH/Telnet, the browser for HTTP/S).
+RDP, VNC and SSH sessions run inside the app, as tabs in the detail pane: RDP and VNC with embedded FreeRDP 3 and LibVNCClient engines, SSH with the system's OpenSSH client in an embedded terminal (SwiftTerm).
+Other protocols are handed off to macOS apps (Terminal for Telnet, the browser for HTTP/S).
 
 ## Requirements
 
@@ -11,6 +11,7 @@ Other protocols are handed off to macOS apps (Terminal for SSH/Telnet, the brows
   - Installed somewhere other than Homebrew? Set `FREERDP_PREFIX` to its install prefix.
 - LibVNCClient: `brew install libvncserver`
   - Installed somewhere other than Homebrew? Set `LIBVNC_PREFIX` to its install prefix.
+- Xcode's Metal Toolchain, to compile SwiftTerm's shaders: `xcodebuild -downloadComponent MetalToolchain`
 
 ## Build
 
@@ -34,6 +35,7 @@ swift build                 # debug build
 - `Sources/CVNCBridge/`: small C facade over LibVNCClient (session thread, frame buffer, input)
 - `Sources/mRemoteNGmac/RDP/`, `VNC/`: Swift session wrappers and input views for each protocol
 - `Sources/mRemoteNGmac/Sessions/`: tab manager and the shared render view
+- `Sources/mRemoteNGmac/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal)
 - `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/mRemoteNGmac/Models/ConnectionStore.swift`: the encrypted connection list
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
@@ -60,6 +62,14 @@ swift build                 # debug build
 - "View Only" sends no input
 - Speed settings per connection: Image Quality (Fast, Balanced, High: the JPEG quality of the Tight encoding), Encoding, Compression and Colors (Thousands halves the data with little visible loss; 256 colors sends the least). mRemoteNG's default encoding value, Hextile, is treated as Automatic. Image Quality and Thousands of colors are saved in this app's own `VNCImageQuality` and `VNC16BitColor` attributes, which mRemoteNG on Windows drops when it saves the file
 - Keyboard: for a Mac, ⌘ and ⌥ are the remote Command and Option keys. For other servers ⌘ acts as Ctrl in shortcuts (⌘C sends Ctrl+C) and as the Super key when tapped alone, right ⌘ tapped alone sends Han/Eng, and ⌥ is Alt. Text is composed by the remote computer's input method
+
+## SSH features
+
+- Runs `/usr/bin/ssh` in a terminal tab, so host keys (`~/.ssh/known_hosts`), keys, the ssh agent and `~/.ssh/config` work as in Terminal; host key questions are answered in the tab
+- A saved password is typed at ssh's own password prompt (`user@host's password:` or `(user@host) Password:`), once per connection; if it is refused, or the prompt names another host (for example through a `~/.ssh/config` alias), the prompt is left to you. Prompts from the server, such as sudo's, never get it
+- SSH Options are passed to ssh as extra command-line options (`-A -o ServerAliveInterval=30`)
+- Copy and paste with ⌘C and ⌘V, ⌘W closes the tab; ⌥ types special characters as in Terminal rather than acting as Meta
+- Logging out closes the tab; when ssh itself fails (refused, timed out, connection lost) the tab stays open with ssh's message and a Reconnect button
 
 ## Known limitations
 

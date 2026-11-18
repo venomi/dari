@@ -11,7 +11,9 @@ let package = Package(
     name: "mRemoteNGmac",
     platforms: [.macOS(.v13)],
     dependencies: [
-        .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", from: "1.8.0")
+        .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", from: "1.8.0"),
+        // Terminal emulator for SSH tabs. 1.99.x is the run-up to 2.0, so stay on 1.20.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", .upToNextMinor(from: "1.20.0"))
     ],
     targets: [
         .target(
@@ -44,7 +46,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "mRemoteNGmac",
-            dependencies: ["CryptoSwift", "CFreeRDPBridge", "CVNCBridge"],
+            dependencies: [
+                "CryptoSwift",
+                "CFreeRDPBridge",
+                "CVNCBridge",
+                .product(name: "SwiftTerm", package: "SwiftTerm"),
+            ],
             path: "Sources/mRemoteNGmac"
         )
     ]

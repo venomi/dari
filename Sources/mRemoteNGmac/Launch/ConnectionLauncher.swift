@@ -163,13 +163,8 @@ struct ConnectionLauncher {
     // MARK: - SSH
 
     private static func launchSSH(_ node: ConnectionNode) throws {
-        var cmd = "ssh"
-        if node.port != 22 { cmd += " -p \(node.port)" }
-        if !node.username.isEmpty { cmd += " \(shellEscape(node.username))@\(shellEscape(node.hostname))" }
-        else { cmd += " \(shellEscape(node.hostname))" }
-        if !node.sshOptions.isEmpty { cmd = "\(node.sshOptions) \(cmd)" }
-
-        try openInTerminal(cmd)
+        // Sessions run inside the app, in a terminal tab driven by /usr/bin/ssh.
+        try SessionManager.shared.connect(node)
     }
 
     // MARK: - Telnet
