@@ -4,6 +4,22 @@ import SwiftUI
 struct mRemoteNGmacApp: App {
     @StateObject private var state = AppState()
 
+    init() {
+        Self.raiseOpenFileLimit()
+    }
+
+    /// Apps started from the Finder get a limit of 256 open files. Each RDP session
+    /// takes about 60 (FreeRDP's events are pipes), so a fifth one could not open its
+    /// socket. Raise the soft limit to what macOS allows a process.
+    private static func raiseOpenFileLimit() {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        let wanted = min(limit.rlim_max, rlim_t(OPEN_MAX))   // OPEN_MAX is 10240
+        guard limit.rlim_cur < wanted else { return }
+        limit.rlim_cur = wanted
+        setrlimit(RLIMIT_NOFILE, &limit)
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

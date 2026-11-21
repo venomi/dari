@@ -9,24 +9,71 @@ struct SessionTabBar: View {
     @ObservedObject var manager: SessionManager
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                TabButton(title: "Info", systemImage: "info.circle",
-                          isActive: manager.activeTabID == nil) {
-                    manager.activeTabID = nil
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        TabButton(title: "Info", systemImage: "info.circle",
+                                  isActive: manager.activeTabID == nil) {
+                            manager.activeTabID = nil
+                        }
+                        ForEach(manager.tabs) { tab in
+                            SessionTabButton(tab: tab, isActive: manager.activeTabID == tab.id,
+                                             select: { manager.activeTabID = tab.id },
+                                             close: { manager.close(tab) })
+                                .id(tab.id)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
                 }
-                ForEach(manager.tabs) { tab in
-                    SessionTabButton(tab: tab, isActive: manager.activeTabID == tab.id,
-                                     select: { manager.activeTabID = tab.id },
-                                     close: { manager.close(tab) })
-                }
+                // Tabs past the right edge are otherwise out of sight: keep the
+                // active one, including a newly opened one, scrolled into view.
+                .onChange(of: manager.activeTabID) { id in reveal(id, with: proxy) }
+                .onChange(of: manager.tabs.count) { _ in reveal(manager.activeTabID, with: proxy) }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+
+            if !manager.tabs.isEmpty {
+                Divider().frame(height: 18)
+                tabListMenu
+            }
         }
         .frame(height: SessionTabBar.height)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func reveal(_ id: String?, with proxy: ScrollViewProxy) {
+        guard let id else { return }
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+        }
+    }
+
+    /// Every open session, for switching when the strip is too narrow to show them all.
+    private var tabListMenu: some View {
+        Menu {
+            ForEach(manager.tabs) { tab in
+                Button {
+                    manager.activeTabID = tab.id
+                } label: {
+                    if manager.activeTabID == tab.id {
+                        Label(tab.title, systemImage: "checkmark")
+                    } else {
+                        Text(tab.title)
+                    }
+                }
+            }
+        } label: {
+            Label("\(manager.tabs.count)", systemImage: "rectangle.stack")
+                .labelStyle(.titleAndIcon)
+                .font(.callout)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .help("All open sessions")
     }
 
     static let height: CGFloat = 32
@@ -64,7 +111,8 @@ private struct SessionTabButton: View {
             Circle()
                 .fill(statusColor)
                 .frame(width: 7, height: 7)
-            Text(tab.title)
+            // Shortened by hand: the strip scrolls, so it never asks the text to fit.
+            Text(Self.shortened(tab.title))
                 .font(.callout)
                 .lineLimit(1)
             Button(action: close) {
@@ -86,6 +134,12 @@ private struct SessionTabButton: View {
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }
         .help(tab.node.hostname)
+    }
+
+    static func shortened(_ title: String, limit: Int = 28) -> String {
+        guard title.count > limit else { return title }
+        let head = (limit - 1) / 2
+        return title.prefix(head) + "…" + title.suffix(limit - 1 - head)
     }
 
     private var statusColor: Color {
