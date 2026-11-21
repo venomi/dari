@@ -12,6 +12,10 @@ extern "C" {
 
 typedef struct mrdp_session mrdp_session;
 
+// on_disconnected error code when the connection broke, e.g. because the server
+// dropped it during the capability exchange (FreeRDP's CONNECT_TRANSPORT_FAILED).
+#define MRDP_ERROR_TRANSPORT_FAILED 0x0002000Du
+
 typedef enum {
     MRDP_CERT_REJECT = 0,
     MRDP_CERT_ACCEPT_PERMANENT = 1,
@@ -104,7 +108,7 @@ typedef struct {
     int disable_themes;
     int font_smoothing;
     int desktop_composition;
-    int bitmap_cache_persist;
+    int bitmap_cache_persist;      // ignored: the persistent cache aborts in FreeRDP 3.33
 
     mrdp_gateway_usage gateway_usage;
     const char* gateway_hostname;

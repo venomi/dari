@@ -97,17 +97,28 @@ final class RDPSession: ClipboardSession {
     /// Called on the main queue when the server's clipboard changes.
     var onRemoteClipboard: ((RDPClipboardContent) -> Void)?
 
+    /// FreeRDP error code of the disconnect, 0 for a normal end. Valid from the
+    /// disconnect delegate call on.
+    private(set) var disconnectCode: UInt32 = 0
+    /// The session reached the remote desktop at some point.
+    private(set) var everConnected = false
+    /// The colour depth this session asked for.
+    let colorDepth: UInt32
+
     private var handle: OpaquePointer?
     private var keepAlive: RDPSession?
     private let redrawLock = NSLock()
     private var redrawPending = false
 
-    init?(node: ConnectionNode, metrics: RDPDisplayMetrics, dynamicResolution: Bool) {
+    /// `forceTrueColor` asks for 32-bit colour whatever the connection says.
+    init?(node: ConnectionNode, metrics: RDPDisplayMetrics, dynamicResolution: Bool,
+          forceTrueColor: Bool = false) {
         displayName = node.name.isEmpty ? node.hostname : node.name
+        colorDepth = forceTrueColor ? 32 : RDPSession.colorDepth(node.colors)
         var callbacks = mrdp_callbacks()
         callbacks.userdata = Unmanaged.passUnretained(self).toOpaque()
         callbacks.on_connected = { ud, w, h in
-            RDPSession.from(ud).onMain { $0.isConnected = true
+            RDPSession.from(ud).onMain { $0.isConnected = true; $0.everConnected = true
                 $0.delegate?.rdpSessionDidConnect($0, width: Int(w), height: Int(h)) }
         }
         callbacks.on_invalidate = { ud, _, _, _, _ in
@@ -120,6 +131,7 @@ final class RDPSession: ClipboardSession {
             let text = code == 0 ? nil : (message.map { String(cString: $0) } ?? "Error 0x\(String(code, radix: 16))")
             RDPSession.from(ud).onMain { session in
                 session.isConnected = false
+                session.disconnectCode = code
                 session.delegate?.rdpSession(session, didDisconnectWithError: text)
                 session.keepAlive = nil
             }
@@ -186,7 +198,8 @@ final class RDPSession: ClipboardSession {
         }
 
         let created: OpaquePointer? = RDPSession.withConfig(node: node, metrics: metrics,
-                                                            dynamicResolution: dynamicResolution) { config in
+                                                            dynamicResolution: dynamicResolution,
+                                                            colorDepth: colorDepth) { config in
             withUnsafePointer(to: &callbacks) { mrdp_session_new(config, $0) }
         }
         guard let created else { return nil }
@@ -392,7 +405,7 @@ final class RDPSession: ClipboardSession {
     }
 
     private static func withConfig<R>(node: ConnectionNode, metrics: RDPDisplayMetrics,
-                                      dynamicResolution: Bool,
+                                      dynamicResolution: Bool, colorDepth: UInt32,
                                       _ body: (UnsafePointer<mrdp_config>) -> R) -> R {
         let strings = [node.hostname, node.username, node.password, node.domain,
                        node.rdGatewayHostname, node.rdGatewayUsername, node.rdGatewayPassword,
@@ -411,7 +424,7 @@ final class RDPSession: ClipboardSession {
         config.desktop_scale = metrics.desktopScale
         config.device_scale = metrics.deviceScale
         config.dynamic_resolution = dynamicResolution ? 1 : 0
-        config.color_depth = colorDepth(node.colors)
+        config.color_depth = colorDepth
         config.keyboard_layout = RDPKeyboard.remoteLayout
         config.console_session = node.connectToConsole ? 1 : 0
         config.use_nla = node.useCredSsp ? 1 : 0

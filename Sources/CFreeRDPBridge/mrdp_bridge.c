@@ -1089,8 +1089,9 @@ static BOOL apply_config(rdpSettings* settings, const mrdp_config* c) {
     ok &= freerdp_settings_set_bool(settings, FreeRDP_AllowFontSmoothing, c->font_smoothing != 0);
     ok &= freerdp_settings_set_bool(settings, FreeRDP_AllowDesktopComposition,
                                     c->desktop_composition != 0);
-    ok &= freerdp_settings_set_bool(settings, FreeRDP_BitmapCachePersistEnabled,
-                                    c->bitmap_cache_persist != 0);
+    // mRemoteNG's "Cache Bitmaps" is not honoured: FreeRDP 3.33's persistent bitmap
+    // cache trips an assertion during activation and aborts the whole app.
+    ok &= freerdp_settings_set_bool(settings, FreeRDP_BitmapCachePersistEnabled, FALSE);
     freerdp_performance_flags_make(settings);
 
     if (c->gateway_usage != MRDP_GATEWAY_NEVER && c->gateway_hostname && *c->gateway_hostname) {

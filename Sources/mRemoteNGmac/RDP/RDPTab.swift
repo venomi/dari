@@ -1,4 +1,5 @@
 import AppKit
+import CFreeRDPBridge
 
 /// One embedded RDP connection and its view.
 final class RDPTab: SessionTab, RDPSessionDelegate {
@@ -6,6 +7,9 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
     override var view: NSView { sessionView }
 
     private var session: RDPSession?
+    /// The server turned down a colour depth below 32 bits, so this tab asks for
+    /// 32 bits from now on (GNOME Remote Desktop only accepts 32).
+    private var forceTrueColor = false
     private var resizeWork: DispatchWorkItem?
 
     /// mRemoteNG's "Automatic Resize"; Smart Size keeps the desktop size and scales it.
@@ -42,7 +46,8 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         let metrics = manager?.initialMetrics(backingScale: sessionView.window?.backingScaleFactor)
             ?? RDPDisplayMetrics(points: CGSize(width: 1280, height: 800), backingScale: 1)
         guard let session = RDPSession(node: node, metrics: metrics,
-                                       dynamicResolution: followsViewSize) else {
+                                       dynamicResolution: followsViewSize,
+                                       forceTrueColor: forceTrueColor) else {
             throw LaunchError.scriptFailed("Could not initialise FreeRDP session")
         }
         session.delegate = self
@@ -88,6 +93,16 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
     }
 
     func rdpSession(_ session: RDPSession, didDisconnectWithError message: String?) {
+        // Servers such as GNOME Remote Desktop drop the connection during the
+        // capability exchange unless the session is 32-bit: try once more with it.
+        if session.disconnectCode == MRDP_ERROR_TRANSPORT_FAILED, !session.everConnected,
+           session.colorDepth < 32, !forceTrueColor {
+            forceTrueColor = true
+            do {
+                try reconnect()
+                return
+            } catch {}
+        }
         guard let message else {
             manager?.close(self)   // remote logoff / normal disconnect
             return
