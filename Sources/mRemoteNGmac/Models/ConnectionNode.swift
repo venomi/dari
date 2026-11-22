@@ -35,6 +35,27 @@ enum MRNGProtocol: String, CaseIterable, Identifiable {
 enum RDPColors: String { case Colors256, Colors15Bit, Colors16Bit, Colors24Bit, Colors32Bit }
 enum RDPResolution: String { case SmartSize, FitToWindow, Fullscreen }
 enum RDGatewayUsage: String { case Never, Always, Detect }
+/// The desktop an RDP session connects to, for the keys that differ between
+/// Windows and Linux (GNOME Remote Desktop):
+/// - Han/Eng (right ⌘ tapped alone, the Korean keyboard's Han/Eng key, Caps Lock
+///   when set to switch). Windows takes right Alt with the Korean keyboard it is
+///   told about; GNOME Remote Desktop does not pass right Alt or the Hangul key on
+///   to ibus-hangul, whose other default switch is Shift+Space.
+/// - ⌘C. Ctrl+C copies on Windows, but in a Linux terminal it stops the running
+///   command; Ctrl+Insert copies in terminals and in other Linux apps.
+/// Not part of mRemoteNG's file format.
+enum RDPRemoteOS: String, CaseIterable, Identifiable {
+    case Windows, Linux
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .Windows: return "Windows"
+        case .Linux: return "Linux (GNOME)"
+        }
+    }
+}
+
 enum RedirectSound: String { case BringToThisComputer, LeaveAtRemoteComputer, DoNotPlay }
 
 /// mRemoteNG's VNC compression setting. `CompNone` leaves the level to the engine.
@@ -150,6 +171,7 @@ final class ConnectionNode: ObservableObject, Identifiable {
     var cacheBitmaps: Bool
     var connectToConsole: Bool
     var useCredSsp: Bool
+    var rdpRemoteOS: RDPRemoteOS
     var rdpAuthenticationLevel: String
     var loadBalanceInfo: String
     var redirectDiskDrives: Bool
@@ -224,6 +246,7 @@ final class ConnectionNode: ObservableObject, Identifiable {
         self.cacheBitmaps = false
         self.connectToConsole = false
         self.useCredSsp = true
+        self.rdpRemoteOS = .Windows
         self.rdpAuthenticationLevel = "WarnAuth"
         self.loadBalanceInfo = ""
         self.redirectDiskDrives = false

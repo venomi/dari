@@ -46,11 +46,13 @@ swift build                 # debug build
 - Remote pointer shapes, scaled with the desktop
 - Clipboard text and images in both directions (polled every 0.5 s; also flows between sessions)
 - Clipboard file copy in both directions: copy in Finder and paste in the session, or copy on the server and paste in Finder (files download when pasted, with a progress window showing the current file, size, speed and time left, and a Cancel button; Korean names are sent composed)
+- Drag files or folders from Finder onto a session to copy them there: they go on that session's clipboard, the drop point is clicked to focus the window under it, and Ctrl+V is sent, so they land in that window's current folder (not in a folder icon you drop them on). Needs clipboard redirection on
 - Audio playback on the Mac ("Bring to this computer")
 - "Disk Drives" shares the Mac home folder as drive `Mac`
 - Automatic resize follows the tab size via the display control channel (Smart Size scales instead)
 - Retina: sessions render at native pixel density with Windows scaling at 200%; toggle with Session ▸ Use Retina Resolution
-- Korean input: with a Korean input source enabled on the Mac, sessions request the Korean layout and a Korean 103/106-key keyboard so the remote Windows IME composes Hangul. Han/Eng: tap right ⌘, the Han/Eng key on Apple Korean keyboards, or Caps Lock when Session ▸ Caps Lock Switches Korean/English is on
+- Korean input: with a Korean input source enabled on the Mac, sessions request the Korean layout and a Korean 103/106-key keyboard so the remote Windows IME composes Hangul. Han/Eng: tap right ⌘, the Han/Eng key on Apple Korean keyboards, or Caps Lock when Session ▸ Caps Lock Switches Korean/English is on. For Ubuntu and other GNOME desktops, set the connection's Remote OS to Linux, which sends Shift+Space: GNOME Remote Desktop does not pass right Alt or the Hangul key on to ibus-hangul
+- Shortcuts: ⌘ acts as Ctrl (⌘V sends Ctrl+V) and as the Windows key when tapped alone. With Remote OS set to Linux, ⌘C sends Ctrl+Insert, which copies in terminals as well as other apps (Ctrl+C would stop the running command). In a Linux terminal, paste with ⌘⇧V (Ctrl+Shift+V); Ctrl+V there inserts the next key literally
 
 ## VNC features
 

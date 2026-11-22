@@ -211,6 +211,7 @@ struct ConnectionDetailView: View {
             InfoRow(label: "Auth Level", value: node.rdpAuthenticationLevel)
             InfoRow(label: "Console Session", value: node.connectToConsole ? "Yes" : "No")
             InfoRow(label: "CredSSP", value: node.useCredSsp ? "Yes" : "No")
+            InfoRow(label: "Remote OS", value: node.rdpRemoteOS.title)
 
             SectionSubHeader("Redirection")
             HStack(spacing: 16) {

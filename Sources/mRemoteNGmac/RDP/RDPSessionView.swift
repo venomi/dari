@@ -6,11 +6,26 @@ final class RDPSessionView: RemoteDesktopView {
     var session: RDPSession? {
         didSet { refresh() }
     }
+    /// Decides what the Han/Eng keys and ⌘C send (see RDPRemoteOS).
+    var remoteOS: RDPRemoteOS = .Windows
+    /// Files from Finder were dropped on the session at a remote desktop point.
+    var onDropFiles: (([URL], (UInt16, UInt16)) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes([.fileURL])
+    }
 
     private var wheelRemainder = CGPoint.zero
 
-    // Command acts as Ctrl for shortcuts (⌘C → Ctrl+C) and as the Windows key when
-    // tapped alone. Right ⌘ tapped alone sends the Korean Han/Eng key instead.
+    // Command acts as Ctrl for shortcuts (⌘C → Ctrl+C; Ctrl+Insert for Linux) and as
+    // the Windows key when tapped alone. Right ⌘ tapped alone sends the Korean
+    // Han/Eng key instead.
     private var commandDown = false
     private var commandUsedForShortcut = false
     private var commandKeyCode: UInt16 = 0
@@ -24,6 +39,8 @@ final class RDPSessionView: RemoteDesktopView {
         static let leftCommand: UInt16 = 0x37
         static let rightCommand: UInt16 = 0x36
         static let capsLock: UInt16 = 0x39
+        static let hangul: UInt16 = 0x68   // Han/Eng on Apple Korean keyboards
+        static let c: UInt16 = 0x08
         static let modifierFlags: [UInt16: NSEvent.ModifierFlags] = [
             0x38: .shift, 0x3C: .shift,       // left / right shift
             0x3B: .control, 0x3E: .control,   // left / right control
@@ -34,6 +51,9 @@ final class RDPSessionView: RemoteDesktopView {
 
     private enum Scancode {
         static let leftControl: UInt32 = 0x1D
+        static let leftShift: UInt32 = 0x2A
+        static let space: UInt32 = 0x39
+        static let insert: UInt32 = 0x152        // extended 0x52
         static let leftWindows: UInt32 = 0x15B   // extended 0x5B
     }
 
@@ -82,6 +102,39 @@ final class RDPSessionView: RemoteDesktopView {
         flush(&wheelRemainder.x, horizontal: true)
     }
 
+    // MARK: - File drop
+
+    private static let fileURLsOnly: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+
+    private func droppedFiles(_ info: NSDraggingInfo) -> [URL] {
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                       options: Self.fileURLsOnly) as? [URL]
+        return (urls ?? []).compactMap { ($0 as NSURL).filePathURL }
+    }
+
+    private func dropOperation(_ info: NSDraggingInfo) -> NSDragOperation {
+        guard onDropFiles != nil, session?.isConnected == true,
+              !droppedFiles(info).isEmpty else { return [] }
+        return .copy
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropOperation(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = droppedFiles(sender)
+        guard !urls.isEmpty, let onDropFiles,
+              let point = remotePoint(inWindow: sender.draggingLocation) else { return false }
+        window?.makeFirstResponder(self)
+        onDropFiles(urls, point)
+        return true
+    }
+
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
@@ -89,11 +142,17 @@ final class RDPSessionView: RemoteDesktopView {
             sendCommandShortcut(event)
             return
         }
+        // The Korean keyboard's Han/Eng key; for Windows the bridge maps it.
+        if event.keyCode == MacKey.hangul && remoteOS == .Linux {
+            if !event.isARepeat { sendHangul() }
+            return
+        }
         session?.key(macKeyCode: event.keyCode, down: true, isRepeat: event.isARepeat)
     }
 
     override func keyUp(with event: NSEvent) {
         guard !commandDown else { return }
+        if event.keyCode == MacKey.hangul && remoteOS == .Linux { return }
         session?.key(macKeyCode: event.keyCode, down: false)
     }
 
@@ -121,6 +180,14 @@ final class RDPSessionView: RemoteDesktopView {
         if !injectedControl {
             session?.scancode(Scancode.leftControl, down: true)
             injectedControl = true
+        }
+        // Linux terminals take Ctrl+C as "stop the command"; Ctrl+Insert copies
+        // there and in other apps. ⌘⇧C still sends Ctrl+Shift+C.
+        let others = event.modifierFlags.intersection([.shift, .option, .control])
+        if remoteOS == .Linux && event.keyCode == MacKey.c && others.isEmpty {
+            session?.scancode(Scancode.insert, down: true)
+            session?.scancode(Scancode.insert, down: false)
+            return
         }
         session?.key(macKeyCode: event.keyCode, down: true, isRepeat: event.isARepeat)
         session?.key(macKeyCode: event.keyCode, down: false)
@@ -177,9 +244,17 @@ final class RDPSessionView: RemoteDesktopView {
     }
 
     private func sendHangul() {
-        let code = RDPKeyboard.hangulScancode
-        session?.scancode(code, down: true)
-        session?.scancode(code, down: false)
+        switch remoteOS {
+        case .Windows:
+            let code = RDPKeyboard.hangulScancode
+            session?.scancode(code, down: true)
+            session?.scancode(code, down: false)
+        case .Linux:
+            session?.scancode(Scancode.leftShift, down: true)
+            session?.scancode(Scancode.space, down: true)
+            session?.scancode(Scancode.space, down: false)
+            session?.scancode(Scancode.leftShift, down: false)
+        }
     }
 
     override func resignFirstResponder() -> Bool {

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var sessions = SessionManager.shared
     @State private var showFilePicker = false
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
@@ -82,8 +83,9 @@ struct ContentView: View {
             }
         }
 
-        // Dropping a connections file imports it
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        // Dropping a connections file imports it. Not while a session is showing:
+        // files dropped there go to the remote computer.
+        .onDrop(of: sessions.activeTab == nil ? [.fileURL] : [], isTargeted: nil) { providers in
             _ = providers.first?.loadObject(ofClass: URL.self) { url, _ in
                 if let url = url {
                     DispatchQueue.main.async {

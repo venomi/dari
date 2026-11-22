@@ -77,6 +77,8 @@ struct mrdp_session {
     wClipboard* clipboard;          // what we offer the server (guarded by ClipboardLock)
     CliprdrClientContext* cliprdr;
     int clip_ready;                 // monitor ready received
+    uint32_t clip_lists_sent;       // format lists sent (under chan_lock)
+    uint32_t clip_lists_answered;   // format list responses received (under chan_lock)
     UINT32 requested_format;        // remote format we asked for eagerly
     int eager_pending;              // eager requests whose reply has not arrived
 
@@ -318,15 +320,20 @@ static UINT clip_send_format_list(mrdp_session* s) {
         list.numFormats = n;
         list.formats = formats;
         rc = cliprdr->ClientFormatList(cliprdr, &list);
+        if (rc == CHANNEL_RC_OK) s->clip_lists_sent++;
     }
     free(formats);
     return rc;
 }
 
-static void clip_offer(mrdp_session* s) {
+// Returns the serial of the format list sent, or 0 if none was sent.
+static uint32_t clip_offer(mrdp_session* s) {
     pthread_mutex_lock(&s->chan_lock);
+    uint32_t before = s->clip_lists_sent;
     (void)clip_send_format_list(s);
+    uint32_t serial = s->clip_lists_sent != before ? s->clip_lists_sent : 0;
     pthread_mutex_unlock(&s->chan_lock);
+    return serial;
 }
 
 void mrdp_set_local_clipboard(mrdp_session* s, const char* utf8_text, const uint8_t* bmp,
@@ -346,12 +353,12 @@ void mrdp_set_local_clipboard(mrdp_session* s, const char* utf8_text, const uint
     clip_offer(s);
 }
 
-void mrdp_set_local_files(mrdp_session* s, const char* uri_list) {
-    if (!s || !s->clipboard) return;
+uint32_t mrdp_set_local_files(mrdp_session* s, const char* uri_list) {
+    if (!s || !s->clipboard) return 0;
     size_t len = uri_list ? strlen(uri_list) : 0;
     if (len == 0 || len >= UINT32_MAX) {
         mrdp_set_local_clipboard(s, NULL, NULL, 0);
-        return;
+        return 0;
     }
     ClipboardLock(s->clipboard);
     (void)ClipboardEmpty(s->clipboard);
@@ -360,7 +367,7 @@ void mrdp_set_local_files(mrdp_session* s, const char* uri_list) {
     ClipboardUnlock(s->clipboard);
     // Lets the file context answer the server's file contents requests.
     (void)cliprdr_file_context_update_client_data(s->file, uri_list, len);
-    clip_offer(s);
+    return clip_offer(s);
 }
 
 static UINT clip_monitor_ready(CliprdrClientContext* cliprdr, const CLIPRDR_MONITOR_READY* ready) {
@@ -381,6 +388,8 @@ static UINT clip_monitor_ready(CliprdrClientContext* cliprdr, const CLIPRDR_MONI
 
     pthread_mutex_lock(&s->chan_lock);
     s->clip_ready = 1;
+    // A new channel: count lists and responses afresh so they stay paired.
+    s->clip_lists_sent = s->clip_lists_answered = 0;
     rc = clip_send_format_list(s);
     pthread_mutex_unlock(&s->chan_lock);
     return rc;
@@ -467,8 +476,16 @@ static UINT clip_server_format_list(CliprdrClientContext* cliprdr,
 
 static UINT clip_server_format_list_response(CliprdrClientContext* cliprdr,
                                              const CLIPRDR_FORMAT_LIST_RESPONSE* response) {
-    WINPR_UNUSED(cliprdr);
-    WINPR_UNUSED(response);
+    mrdp_session* s = clip_session(cliprdr);
+    if (!s || !response) return CHANNEL_RC_OK;
+    // Responses come back in the order the lists were sent.
+    pthread_mutex_lock(&s->chan_lock);
+    uint32_t serial = ++s->clip_lists_answered;
+    pthread_mutex_unlock(&s->chan_lock);
+    if (s->cb.on_local_clipboard_answered) {
+        int accepted = (response->common.msgFlags & CB_RESPONSE_OK) != 0;
+        s->cb.on_local_clipboard_answered(s->cb.userdata, serial, accepted);
+    }
     return CHANNEL_RC_OK;
 }
 

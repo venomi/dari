@@ -11,6 +11,8 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
     /// 32 bits from now on (GNOME Remote Desktop only accepts 32).
     private var forceTrueColor = false
     private var resizeWork: DispatchWorkItem?
+    /// Dropped files waiting for the server to accept them before they are pasted.
+    private var pendingDrop: (serial: UInt32, point: (UInt16, UInt16), timeout: DispatchWorkItem)?
 
     /// mRemoteNG's "Automatic Resize"; Smart Size keeps the desktop size and scales it.
     private var followsViewSize: Bool { node.automaticResize && node.resolution != .SmartSize }
@@ -22,6 +24,82 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
             self.manager?.close(self)
         }
         sessionView.onGeometryChange = { [weak self] in self?.scheduleRemoteResize() }
+        sessionView.onDropFiles = { [weak self] urls, point in self?.dropFiles(urls, at: point) }
+    }
+
+    // MARK: - File drop
+
+    /// RDP has no drag and drop, so dropped files are put on this session's
+    /// clipboard and pasted where they were dropped: once the server has the
+    /// offer, the drop point is clicked (focusing that window) and Ctrl+V sent.
+    private func dropFiles(_ urls: [URL], at point: (UInt16, UInt16)) {
+        debugLog("drop: \(urls.count) item(s) at \(point.0),\(point.1), connected=\(session?.isConnected == true), clipboard=\(node.redirectClipboard)")
+        guard let session, session.isConnected else { return }
+        guard node.redirectClipboard else {
+            showDropError("Turn on Clipboard redirection in this connection's settings and reconnect to drop files on the session.")
+            return
+        }
+        let serial = session.offerFiles(urls)
+        debugLog("drop: offered as clipboard list #\(serial)")
+        guard serial != 0 else {
+            showDropError("The session's clipboard is not ready yet. Try again in a moment.")
+            return
+        }
+        pendingDrop?.timeout.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.pendingDrop?.serial == serial else { return }
+            self.pendingDrop = nil
+            self.showDropError("The remote computer did not take the files.")
+        }
+        pendingDrop = (serial, point, timeout)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
+    }
+
+    private func clipboardOfferAnswered(serial: UInt32, accepted: Bool) {
+        debugLog("clipboard list #\(serial) answered, accepted=\(accepted), waiting for #\(pendingDrop?.serial ?? 0)")
+        guard let drop = pendingDrop, serial >= drop.serial else { return }
+        drop.timeout.cancel()
+        pendingDrop = nil
+        guard accepted else {
+            showDropError("The remote computer did not take the files.")
+            return
+        }
+        pasteDroppedFiles(at: drop.point)
+    }
+
+    private func pasteDroppedFiles(at point: (UInt16, UInt16)) {
+        guard let session else { return }
+        let (x, y) = point
+        session.mouseMove(x: x, y: y)
+        session.mouseButton(MRDP_MOUSE_LEFT, down: true, x: x, y: y)
+        session.mouseButton(MRDP_MOUSE_LEFT, down: false, x: x, y: y)
+        // Give the clicked window a moment to take the keyboard focus.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self, weak session] in
+            guard let session, self?.session === session else { return }
+            session.scancode(Scancode.control, down: true)
+            session.scancode(Scancode.v, down: true)
+            session.scancode(Scancode.v, down: false)
+            session.scancode(Scancode.control, down: false)
+            self?.debugLog("drop: clicked \(x),\(y) and sent Ctrl+V")
+        }
+    }
+
+    /// Diagnostics on stderr when the app runs with MREMOTENG_DEBUG=1.
+    private func debugLog(_ message: String) {
+        guard ProcessInfo.processInfo.environment["MREMOTENG_DEBUG"] == "1" else { return }
+        FileHandle.standardError.write(Data("[mRemoteNG] \(message)\n".utf8))
+    }
+
+    private enum Scancode {
+        static let control: UInt32 = 0x1D
+        static let v: UInt32 = 0x2F
+    }
+
+    private func showDropError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Could not drop the files on \(title)"
+        alert.informativeText = message
+        present(alert) { _ in }
     }
 
     /// Debounced so a live window resize sends one layout, not dozens.
@@ -51,7 +129,11 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
             throw LaunchError.scriptFailed("Could not initialise FreeRDP session")
         }
         session.delegate = self
+        session.onLocalClipboardAnswered = { [weak self] serial, accepted in
+            self?.clipboardOfferAnswered(serial: serial, accepted: accepted)
+        }
         sessionView.remoteCursor = .arrow
+        sessionView.remoteOS = node.rdpRemoteOS
         if node.redirectClipboard { RDPClipboard.shared.register(session) }
         sessionView.session = session
         self.session = session
@@ -63,6 +145,9 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
 
     override func disconnect() {
         resizeWork?.cancel()
+        pendingDrop?.timeout.cancel()
+        pendingDrop = nil
+        session?.onLocalClipboardAnswered = nil
         if let session { RDPClipboard.shared.unregister(session) }
         session?.delegate = nil
         session?.disconnect()

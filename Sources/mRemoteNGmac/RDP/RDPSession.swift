@@ -96,6 +96,9 @@ final class RDPSession: ClipboardSession {
     private(set) var isConnected = false
     /// Called on the main queue when the server's clipboard changes.
     var onRemoteClipboard: ((RDPClipboardContent) -> Void)?
+    /// Called on the main queue when the server answers a clipboard offer:
+    /// the offer's serial and whether the server accepted it.
+    var onLocalClipboardAnswered: ((UInt32, Bool) -> Void)?
 
     /// FreeRDP error code of the disconnect, 0 for a normal end. Valid from the
     /// disconnect delegate call on.
@@ -195,6 +198,10 @@ final class RDPSession: ClipboardSession {
                 content = .bmp(data)
             }
             RDPSession.from(ud).onMain { $0.onRemoteClipboard?(content) }
+        }
+
+        callbacks.on_local_clipboard_answered = { ud, serial, accepted in
+            RDPSession.from(ud).onMain { $0.onLocalClipboardAnswered?(serial, accepted != 0) }
         }
 
         let created: OpaquePointer? = RDPSession.withConfig(node: node, metrics: metrics,
@@ -298,14 +305,54 @@ final class RDPSession: ClipboardSession {
 
     /// Offers Mac files to the server. Folders are sent with their contents.
     func setLocalFiles(_ urls: [URL]) {
-        guard let handle else { return }
+        offerFiles(urls)
+    }
+
+    /// Offers Mac files to the server and returns the offer's serial, matched by
+    /// `onLocalClipboardAnswered`; 0 when the clipboard channel is not up yet.
+    @discardableResult
+    func offerFiles(_ urls: [URL]) -> UInt32 {
+        guard let handle else { return 0 }
+        let list = urls.map { RDPSession.fileURI(for: $0) + "\r\n" }.joined()
+        return mrdp_set_local_files(handle, list)
+    }
+
+    /// A file:// URI that winpr can find. winpr matches the last path component
+    /// byte for byte against the directory listing, but URL.absoluteString
+    /// decomposes Hangul and other composed characters (NFD), so a name stored
+    /// composed (NFC) on disk would not be found. The name is taken from the
+    /// listing as stored, and the path is percent-encoded by hand.
+    static func fileURI(for url: URL) -> String {
+        var path = url.path
         // winpr cannot enumerate a folder URL that ends in "/", as Finder's do.
-        let list = urls.map { url -> String in
-            var uri = URL(fileURLWithPath: url.path, isDirectory: false).absoluteString
-            while uri.hasSuffix("/") && uri.count > "file:///".count { uri.removeLast() }
-            return uri + "\r\n"
-        }.joined()
-        mrdp_set_local_files(handle, list)
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        let parent = (path as NSString).deletingLastPathComponent
+        let name = (path as NSString).lastPathComponent
+        var bytes = Array(parent.utf8)
+        if bytes.last != UInt8(ascii: "/") { bytes.append(UInt8(ascii: "/")) }
+        bytes += storedName(of: name, in: parent) ?? Array(name.utf8)
+        return "file://" + percentEncoded(bytes)
+    }
+
+    /// The bytes of `name` as the directory listing spells it.
+    private static func storedName(of name: String, in directory: String) -> [UInt8]? {
+        guard let dir = opendir(directory) else { return nil }
+        defer { closedir(dir) }
+        let wanted = name.precomposedStringWithCanonicalMapping
+        while let entry = readdir(dir) {
+            let bytes = withUnsafeBytes(of: &entry.pointee.d_name) { raw in
+                Array(raw.prefix(Int(entry.pointee.d_namlen)))
+            }
+            guard let entryName = String(bytes: bytes, encoding: .utf8) else { continue }
+            if entryName.precomposedStringWithCanonicalMapping == wanted { return bytes }
+        }
+        return nil
+    }
+
+    private static func percentEncoded(_ bytes: [UInt8]) -> String {
+        let unreserved = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/".utf8)
+        return bytes.map { unreserved.contains($0) ? String(UnicodeScalar($0)) : String(format: "%%%02X", $0) }
+            .joined()
     }
 
     /// Lists the files the server copied. Waits for the server (a short round trip).

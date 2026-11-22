@@ -76,6 +76,10 @@ final class MRNGSerializer {
         el.addAttribute(attr("Domain", node.domain))
         el.addAttribute(attr("ConnectToConsole", node.connectToConsole ? "True" : "False"))
         el.addAttribute(attr("UseCredSsp", node.useCredSsp ? "True" : "False"))
+        // This app's own attribute; only written when it differs from the default.
+        if node.rdpRemoteOS != .Windows {
+            el.addAttribute(attr("RDPRemoteOS", node.rdpRemoteOS.rawValue))
+        }
         el.addAttribute(attr("Favorite", node.favorite ? "True" : "False"))
         el.addAttribute(attr("PuttySession", node.puttySession))
         el.addAttribute(attr("SSHOptions", node.sshOptions))

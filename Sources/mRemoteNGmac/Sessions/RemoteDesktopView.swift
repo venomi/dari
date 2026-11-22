@@ -204,8 +204,13 @@ class RemoteDesktopView: NSView {
 
     /// Converts a window event location into remote desktop coordinates.
     func remotePoint(_ event: NSEvent) -> (UInt16, UInt16)? {
+        remotePoint(inWindow: event.locationInWindow)
+    }
+
+    /// Converts a point in window coordinates into remote desktop coordinates.
+    func remotePoint(inWindow location: NSPoint) -> (UInt16, UInt16)? {
         guard let size = frameSize, size.width >= 1, size.height >= 1 else { return nil }
-        let p = convert(event.locationInWindow, from: nil)
+        let p = convert(location, from: nil)
         let rect = imageRect
         guard rect.width > 0, rect.height > 0 else { return nil }
         let x = (p.x - rect.minX) * size.width / rect.width

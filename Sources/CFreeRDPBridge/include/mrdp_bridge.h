@@ -79,6 +79,9 @@ typedef struct {
     // The remote clipboard changed and its contents were fetched.
     void (*on_remote_clipboard)(void* userdata, mrdp_clip_kind kind, const uint8_t* data,
                                 size_t length);
+    // The server answered the clipboard offer numbered `serial` (see
+    // mrdp_set_local_files); accepted is 0 when it refused it.
+    void (*on_local_clipboard_answered)(void* userdata, uint32_t serial, int accepted);
 } mrdp_callbacks;
 
 typedef struct {
@@ -160,7 +163,9 @@ void mrdp_set_local_clipboard(mrdp_session* session, const char* utf8_text,
 
 // Offers files from the Mac clipboard to the server as a text/uri-list of
 // file:// URLs (CRLF separated). The server reads them on paste.
-void mrdp_set_local_files(mrdp_session* session, const char* uri_list);
+// Returns the serial of the offer sent to the server, or 0 when the clipboard
+// channel is not up yet (the files are then offered once it is).
+uint32_t mrdp_set_local_files(mrdp_session* session, const char* uri_list);
 
 // Lists the files the server copied, parents before their contents. Waits for
 // the server (up to 15 s). Returns the count, or -1; free with mrdp_remote_files_free.

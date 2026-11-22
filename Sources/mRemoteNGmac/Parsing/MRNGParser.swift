@@ -166,6 +166,8 @@ final class MRNGParser: NSObject {
         node.cacheBitmaps      = boolAttr(element, "CacheBitmaps") ?? false
         node.connectToConsole  = boolAttr(element, "ConnectToConsole") ?? false
         node.useCredSsp        = boolAttr(element, "UseCredSsp") ?? true
+        // This app's own attribute; mRemoteNG on Windows does not know it.
+        node.rdpRemoteOS = RDPRemoteOS(rawValue: element.attribute(forName: "RDPRemoteOS")?.stringValue ?? "") ?? .Windows
         node.rdpAuthenticationLevel = element.attribute(forName: "RDPAuthenticationLevel")?.stringValue ?? "WarnAuth"
         node.loadBalanceInfo   = element.attribute(forName: "LoadBalanceInfo")?.stringValue ?? ""
 

@@ -19,6 +19,7 @@ struct ConnectionDraft {
     var rdpAuthLevel: String
     var connectToConsole: Bool
     var useCredSsp: Bool
+    var rdpRemoteOS: RDPRemoteOS
     var displayWallpaper: Bool
     var displayThemes: Bool
     var enableFontSmoothing: Bool
@@ -67,6 +68,7 @@ struct ConnectionDraft {
         rdpAuthLevel = node.rdpAuthenticationLevel
         connectToConsole = node.connectToConsole
         useCredSsp = node.useCredSsp
+        rdpRemoteOS = node.rdpRemoteOS
         displayWallpaper = node.displayWallpaper
         displayThemes = node.displayThemes
         enableFontSmoothing = node.enableFontSmoothing
@@ -112,6 +114,7 @@ struct ConnectionDraft {
         node.rdpAuthenticationLevel = rdpAuthLevel
         node.connectToConsole = connectToConsole
         node.useCredSsp = useCredSsp
+        node.rdpRemoteOS = rdpRemoteOS
         node.displayWallpaper = displayWallpaper
         node.displayThemes = displayThemes
         node.enableFontSmoothing = enableFontSmoothing
@@ -273,6 +276,10 @@ struct ConnectionEditView: View {
             }
             Toggle("Connect to Console", isOn: $draft.connectToConsole)
             Toggle("Use CredSSP", isOn: $draft.useCredSsp)
+            Picker("Remote OS", selection: $draft.rdpRemoteOS) {
+                ForEach(RDPRemoteOS.allCases) { Text($0.title).tag($0) }
+            }
+            .help("Linux: Han/Eng sends Shift+Space and ⌘C sends Ctrl+Insert, which copies in terminals too. Use for Ubuntu and other GNOME desktops.")
             Toggle("Font Smoothing", isOn: $draft.enableFontSmoothing)
             Toggle("Desktop Composition", isOn: $draft.enableDesktopComposition)
             Toggle("Display Wallpaper", isOn: $draft.displayWallpaper)
