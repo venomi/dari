@@ -45,6 +45,7 @@ struct mRemoteNGmacApp: App {
                 RetinaResolutionToggle()
                 CapsLockHangulToggle()
                 Divider()
+                RemoteFilesToggle()
                 TerminalTextSizeCommands()
             }
         }
@@ -63,6 +64,16 @@ private struct RetinaResolutionToggle: View {
 
     var body: some View {
         Toggle("Use Retina Resolution", isOn: $enabled)
+    }
+}
+
+/// The file panel beside SSH terminals.
+private struct RemoteFilesToggle: View {
+    @AppStorage(SSHContainerView.panelVisibleKey) private var visible = true
+
+    var body: some View {
+        Toggle("Show Remote Files", isOn: $visible)
+            .keyboardShortcut("f", modifiers: [.command, .shift])
     }
 }
 

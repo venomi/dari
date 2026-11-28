@@ -8,7 +8,15 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
     static let sshPath = "/usr/bin/ssh"
 
     let terminalView = SSHTerminalView(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
-    override var view: NSView { terminalView }
+    let files = RemoteFiles()
+    private lazy var container = SSHContainerView(
+        terminal: terminalView,
+        panel: NSHostingView(rootView: RemoteFilesPanel(files: files)))
+    override var view: NSView { container }
+
+    /// The shared connection the file panel uses; replaced on every start.
+    private var control: SSHControl?
+    private var quitObserver: NSObjectProtocol?
     override var noticeAlignment: Alignment { .bottom }
 
     /// The saved password goes to the first password prompt only; a second prompt
@@ -26,6 +34,21 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
             self.manager?.close(self)
         }
         terminalView.onOutput = { [weak self] bytes in self?.watchForPasswordPrompt(bytes) }
+        terminalView.dropFolder = { [weak self] in self?.files.terminalDropFolder }
+        terminalView.onFilesDropped = { [weak self] urls in
+            guard let self, let folder = self.files.terminalDropFolder else { return }
+            self.files.upload(urls, to: folder, from: self.terminalView.window)
+        }
+        files.onNeedsPanel = { [weak self] in self?.container.showPanel() }
+        // Masters run in the background; don't leave them behind when the app quits.
+        quitObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.control?.exit() }
+    }
+
+    deinit {
+        if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
+        if let control { DispatchQueue.global().async { control.exit() } }
     }
 
     override func start() throws {
@@ -36,9 +59,13 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
         outputTail = ""
         if hasRun { terminalView.feed(text: "\r\n") }
         hasRun = true
+        endControl(reason: "Connecting…")
+        let control = SSHControl(node: node)
+        self.control = control
+        files.sessionStarted(control)
         terminalView.startProcess(
             executable: Self.sshPath,
-            args: Self.arguments(for: node),
+            args: Self.arguments(for: node, extra: control.masterOptions),
             environment: Self.environment(),
             execName: "ssh"
         )
@@ -49,12 +76,22 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
 
     override func disconnect() {
         if terminalView.process.running { terminalView.terminate() }
+        endControl(reason: "Not connected.")
+    }
+
+    private func endControl(reason: String) {
+        guard let control else { return }
+        self.control = nil
+        files.sessionEnded(reason: reason)
+        DispatchQueue.global(qos: .utility).async { control.exit() }
     }
 
     // MARK: - Command line
 
-    static func arguments(for node: ConnectionNode) -> [String] {
-        var args = splitOptions(node.sshOptions)
+    /// `extra` comes after the user's SSH Options, so theirs win where both set
+    /// something: ssh keeps the first value it sees.
+    static func arguments(for node: ConnectionNode, extra: [String] = []) -> [String] {
+        var args = splitOptions(node.sshOptions) + extra
         if node.port > 0 && node.port != 22 { args += ["-p", String(node.port)] }
         if !node.username.isEmpty { args += ["-l", node.username] }
         // "--" keeps a hostname that starts with "-" (say, from an imported file)
@@ -129,11 +166,13 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         // SwiftTerm passes the raw wait status.
         guard let waitStatus = exitCode else {
+            endControl(reason: "Not connected.")
             status = .disconnected("The connection ended.")
             return
         }
         let signal = waitStatus & 0x7f
         let code = (waitStatus >> 8) & 0xff
+        endControl(reason: "Not connected.")
         if signal != 0 {
             status = .disconnected("ssh was stopped (signal \(signal)).")
         } else if code == 255 {
@@ -146,7 +185,10 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
 
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
-    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+        guard let directory else { return }
+        DispatchQueue.main.async { self.files.terminalDirectoryReported(directory) }
+    }
 }
 
 /// SwiftTerm's local-process terminal, with the session tab conventions of the
@@ -154,7 +196,11 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
 final class SSHTerminalView: LocalProcessTerminalView {
     var onCloseRequest: (() -> Void)?
     var onOutput: ((ArraySlice<UInt8>) -> Void)?
+    /// Files dropped on the terminal are uploaded to this folder, when there is one.
+    var dropFolder: (() -> String?)?
+    var onFilesDropped: (([URL]) -> Void)?
     private var defaultsObserver: NSObjectProtocol?
+    private var dropBanner: NSView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -174,6 +220,7 @@ final class SSHTerminalView: LocalProcessTerminalView {
         nativeForegroundColor = NSColor(white: 0.9, alpha: 1)
         // Like Terminal.app: ⌥ types special characters instead of acting as Meta.
         optionAsMetaKey = false
+        registerForDraggedTypes([.fileURL])
     }
 
     required init?(coder: NSCoder) {
@@ -194,6 +241,69 @@ final class SSHTerminalView: LocalProcessTerminalView {
         onOutput?(slice)
     }
 
+    // MARK: Dropping files to upload
+
+    private func droppedURLs(_ info: NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                            options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let folder = dropFolder?(), !droppedURLs(sender).isEmpty else { return [] }
+        showDropBanner("Upload to \(folder)")
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        dropBanner == nil ? [] : .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { hideDropBanner() }
+    override func draggingEnded(_ sender: NSDraggingInfo) { hideDropBanner() }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        hideDropBanner()
+        let urls = droppedURLs(sender)
+        guard !urls.isEmpty, dropFolder?() != nil else { return false }
+        onFilesDropped?(urls)
+        return true
+    }
+
+    private func showDropBanner(_ text: String) {
+        hideDropBanner()
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .white
+        label.lineBreakMode = .byTruncatingHead
+        let banner = NSView()
+        banner.wantsLayer = true
+        banner.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.9).cgColor
+        banner.layer?.cornerRadius = 8
+        label.translatesAutoresizingMaskIntoConstraints = false
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.addSubview(label)
+        addSubview(banner)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 14),
+            label.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -14),
+            label.topAnchor.constraint(equalTo: banner.topAnchor, constant: 8),
+            label.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: -8),
+            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            banner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            banner.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -40),
+        ])
+        wantsLayer = true
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.borderWidth = 3
+        dropBanner = banner
+    }
+
+    private func hideDropBanner() {
+        dropBanner?.removeFromSuperview()
+        dropBanner = nil
+        layer?.borderWidth = 0
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, event.type == .keyDown {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -208,5 +318,81 @@ final class SSHTerminalView: LocalProcessTerminalView {
             }
         }
         return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// The terminal with the remote file panel beside it.
+final class SSHContainerView: NSSplitView, NSSplitViewDelegate {
+    static let panelVisibleKey = "sshFilesPanelVisible"
+    static var panelVisible: Bool {
+        UserDefaults.standard.object(forKey: panelVisibleKey) as? Bool ?? true
+    }
+
+    private let terminal: NSView
+    private let panel: NSView
+    private var panelWidth: CGFloat = 300
+    private var placedDivider = false
+    private var defaultsObserver: NSObjectProtocol?
+
+    init(terminal: NSView, panel: NSView) {
+        self.terminal = terminal
+        self.panel = panel
+        super.init(frame: CGRect(x: 0, y: 0, width: 1100, height: 500))
+        isVertical = true
+        dividerStyle = .thin
+        delegate = self
+        addArrangedSubview(terminal)
+        addArrangedSubview(panel)
+        // Window resizes go to the terminal; the panel keeps its width.
+        setHoldingPriority(.defaultLow, forSubviewAt: 0)
+        setHoldingPriority(.defaultHigh, forSubviewAt: 1)
+        panel.isHidden = !Self.panelVisible
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.applyVisibility() }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+    }
+
+    func showPanel() {
+        UserDefaults.standard.set(true, forKey: Self.panelVisibleKey)
+        applyVisibility()
+    }
+
+    private func applyVisibility() {
+        let visible = Self.panelVisible
+        guard panel.isHidden == visible else { return }
+        panel.isHidden = !visible
+        adjustSubviews()
+        if visible { placeDivider() }
+    }
+
+    private func placeDivider() {
+        guard bounds.width > 0 else { return }
+        setPosition(bounds.width - panelWidth - dividerThickness, ofDividerAt: 0)
+    }
+
+    override func layout() {
+        super.layout()
+        if !placedDivider && bounds.width > 0 && !panel.isHidden {
+            placedDivider = true
+            placeDivider()
+        }
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        if !panel.isHidden && panel.frame.width >= 200 { panelWidth = panel.frame.width }
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        max(proposed, 300)
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat {
+        min(proposed, splitView.bounds.width - 200)
     }
 }

@@ -35,7 +35,7 @@ swift build                 # debug build
 - `Sources/CVNCBridge/`: small C facade over LibVNCClient (session thread, frame buffer, input)
 - `Sources/mRemoteNGmac/RDP/`, `VNC/`: Swift session wrappers and input views for each protocol
 - `Sources/mRemoteNGmac/Sessions/`: tab manager and the shared render view
-- `Sources/mRemoteNGmac/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal)
+- `Sources/mRemoteNGmac/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
 - `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/mRemoteNGmac/Models/ConnectionStore.swift`: the encrypted connection list
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
@@ -75,6 +75,15 @@ swift build                 # debug build
 - Font and size in Settings (⌘,) ▸ Terminal, for all SSH tabs including open ones; ⌘+ and ⌘- (Session menu) change the size and ⌘0 resets it to 13 pt
 - Copy and paste with ⌘C and ⌘V, ⌘W closes the tab; ⌥ types special characters as in Terminal rather than acting as Meta
 - Logging out closes the tab; when ssh itself fails (refused, timed out, connection lost) the tab stays open with ssh's message and a Reconnect button
+
+### Remote files (upload and download)
+
+- A file panel beside the terminal (Session ▸ Show Remote Files, ⇧⌘F) lists the server's files over SFTP. It uses the tab's own connection: ssh runs as an OpenSSH control master (`ControlMaster`, a per-tab socket in `/tmp/mremoteng-<uid>/`, `ControlPersist`), so there is no second sign-in. The tab ends the master when it closes
+- Upload: drop files or folders from the Finder on the terminal (into the shell's current folder) or on the panel (into the folder shown, or onto a folder row). Items that already exist are replaced, skipped or the upload cancelled, as you choose
+- Download: drag files or folders from the panel to the Finder or the desktop, double-click a file (to Downloads), or use the context menu (Download to Downloads, Download To…). A name that is taken gets a number
+- Transfers run one at a time, with progress and Cancel at the bottom of the panel
+- The panel follows the shell's folder when the shell reports it (OSC 7). Most servers' shells don't over SSH; the panel's ⋯ menu ▸ Report Terminal Folder… has the one line to add to `~/.bashrc` or `~/.zshrc`. Without it, files dropped on the terminal go to the folder shown in the panel. Reports from another machine (a nested ssh) are ignored
+- Files move as the user who signed in, not one switched to with `sudo` or `su`. The server needs the SFTP subsystem (on by default in OpenSSH)
 
 ## Known limitations
 
