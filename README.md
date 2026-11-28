@@ -7,7 +7,23 @@ Dari is a native macOS remote connection manager. It keeps its own encrypted con
 RDP, VNC and SSH sessions run inside the app, as tabs in the detail pane: RDP and VNC with embedded FreeRDP 3 and LibVNCClient engines, SSH with the system's OpenSSH client in an embedded terminal (SwiftTerm).
 Other protocols are handed off to macOS apps (Terminal for Telnet, the browser for HTTP/S).
 
-## Requirements
+## Install
+
+Download `Dari-x.y.z-macOS.zip` from [Releases](https://github.com/venomi/dari/releases) (macOS 27.2 or later, Apple silicon), unzip it and move **Dari** to Applications.
+
+### First launch: "Move to Trash?"
+
+Dari is not yet signed with an Apple Developer ID or notarized by Apple. macOS marks everything downloaded from the internet, and for an app that is not notarized it only offers **Move to Trash** (or says the app "is damaged"); Control-click ▸ Open no longer gets past it on current macOS. Click **Done** (not Move to Trash), then remove the download mark once in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Dari.app
+```
+
+Then open Dari as usual. Do this again after installing each new version, since each download is marked again. Alternatively, after the first refused launch, System Settings ▸ Privacy & Security ▸ **Open Anyway** allows that copy.
+
+The command only removes the "downloaded from the internet" mark from Dari, so run it only for a copy you got from this repository. To check a download, compare `shasum -a 256 Dari-x.y.z-macOS.zip` with the SHA-256 in the release notes.
+
+## Requirements (building from source)
 
 - macOS 13 or later, Xcode (Swift 5.9+)
 - FreeRDP 3: `brew install freerdp pkg-config`
