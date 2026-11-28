@@ -27,6 +27,8 @@ struct DariApp: App {
                 .environmentObject(state)
         }
         .commands {
+            CommandGroup(replacing: .appInfo) { AboutMenuItem() }
+
             CommandGroup(replacing: .newItem) {
                 Button("New Connection…") { state.beginNewConnection(in: state.selectedContainer) }
                     .keyboardShortcut("n")
@@ -54,6 +56,24 @@ struct DariApp: App {
         Settings {
             SettingsView()
         }
+
+        Window("About Dari", id: AboutMenuItem.windowID) {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+
+        Window("Licenses", id: LicensesView.windowID) {
+            LicensesView()
+        }
+    }
+}
+
+private struct AboutMenuItem: View {
+    static let windowID = "about"
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("About Dari") { openWindow(id: Self.windowID) }
     }
 }
 

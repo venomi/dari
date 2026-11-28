@@ -30,6 +30,12 @@ cp "${BINARY_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 echo "▶ Bundling FreeRDP libraries..."
 python3 scripts/bundle-dylibs.py "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 
+# ── License notices ─────────────────────────────────────────────────────────
+echo "▶ Copying license notices..."
+cp NOTICE.md "${APP_BUNDLE}/Contents/Resources/NOTICE.md"
+cp LICENSE "${APP_BUNDLE}/Contents/Resources/LICENSE"
+python3 scripts/collect-licenses.py "${APP_BUNDLE}" > "${APP_BUNDLE}/Contents/Resources/ThirdPartyLicenses.txt"
+
 # ── Info.plist ──────────────────────────────────────────────────────────────
 cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,7 +67,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>Dari</string>
+    <string>Dari is not affiliated with or endorsed by the mRemoteNG project.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

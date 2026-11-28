@@ -2,6 +2,8 @@
 
 Dari is a native macOS remote connection manager. It keeps its own encrypted connection list and imports and exports mRemoteNG connection files (`confCons.xml` and backups exported on Windows).
 
+> **Not affiliated with mRemoteNG.** Dari is an independent project, not an official macOS version of mRemoteNG and not endorsed or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari here, not to mRemoteNG. See [NOTICE.md](NOTICE.md).
+
 RDP, VNC and SSH sessions run inside the app, as tabs in the detail pane: RDP and VNC with embedded FreeRDP 3 and LibVNCClient engines, SSH with the system's OpenSSH client in an embedded terminal (SwiftTerm).
 Other protocols are handed off to macOS apps (Terminal for Telnet, the browser for HTTP/S).
 
@@ -40,6 +42,19 @@ Dari's first launch copies what the earlier name saved: settings (`com.mremoteng
 - `build-app.sh` writes the version shown to users (`CFBundleShortVersionString`, from `VERSION`, default 1.0.0) and a build number (`CFBundleVersion`, from `BUILD`, default the git commit count). Dari ▸ About Dari shows both.
 - To release: pick the next version (major.minor.patch), run `VERSION=x.y.z ./build-app.sh`, tag the commit (`git tag vx.y.z && git push --tags`) and attach `Dari-x.y.z-macOS.zip` to a GitHub release with its changes.
 
+## License
+
+Dari is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+Copyright © 2026 the Dari contributors.
+
+The libraries bundled with the app keep their own licenses, all compatible with GPL-3.0 (see below).
+
+## Notices and licenses
+
+- [NOTICE.md](NOTICE.md): Dari's relationship to mRemoteNG, and the third-party software it bundles.
+- `build-app.sh` collects the license texts of every bundled library (`scripts/collect-licenses.py`) into `Dari.app/Contents/Resources/ThirdPartyLicenses.txt`; Dari ▸ About Dari ▸ Licenses… shows them with the notice.
+
 ## Layout
 
 - `Sources/CFreeRDPBridge/`: small C facade over libfreerdp3 (session thread, frame buffer, input)
@@ -49,7 +64,9 @@ Dari's first launch copies what the earlier name saved: settings (`com.mremoteng
 - `Sources/Dari/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
 - `Sources/Dari/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/Dari/Models/ConnectionStore.swift`: the encrypted connection list
+- `Sources/Dari/App/`: About window
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
+- `scripts/collect-licenses.py`: license notices
 
 ## RDP features
 
