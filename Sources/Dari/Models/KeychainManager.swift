@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 enum KeychainManager {
-    private static let service = "com.mremoteng.mac"
+    private static let service = AppIdentity.bundleID
     private static let storeKeyAccount = "connection-store-key"
 
     enum Lookup {
@@ -15,6 +15,15 @@ enum KeychainManager {
     // MARK: - Connection store key
 
     static func loadStoreKey() -> Lookup {
+        let lookup = loadStoreKey(service: service)
+        guard case .missing = lookup else { return lookup }
+        // Copied over from the app's former name; the old item stays as a fallback.
+        let legacy = loadStoreKey(service: AppIdentity.legacyBundleID)
+        if case .found(let key) = legacy { _ = addStoreKey(key) }
+        return legacy
+    }
+
+    private static func loadStoreKey(service: String) -> Lookup {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -43,7 +52,7 @@ enum KeychainManager {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: storeKeyAccount,
-            kSecAttrLabel as String: "mRemoteNG connection store key",
+            kSecAttrLabel as String: "Dari connection store key",
             kSecValueData as String: Data(key.utf8)
         ]
         return SecItemAdd(attributes as CFDictionary, nil)

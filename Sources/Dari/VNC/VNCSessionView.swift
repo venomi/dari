@@ -37,7 +37,7 @@ final class VNCSessionView: RemoteDesktopView {
         return label
     }()
 
-    static let log = Logger(subsystem: "com.mremoteng.mac", category: "vnc")
+    static let log = Logger(subsystem: "io.github.venomi.dari", category: "vnc")
     private var buttons: UInt8 = 0
     private var wheelRemainder = CGPoint.zero
 

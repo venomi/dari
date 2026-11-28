@@ -84,10 +84,10 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         }
     }
 
-    /// Diagnostics on stderr when the app runs with MREMOTENG_DEBUG=1.
+    /// Diagnostics on stderr when the app runs with DARI_DEBUG=1.
     private func debugLog(_ message: String) {
-        guard ProcessInfo.processInfo.environment["MREMOTENG_DEBUG"] == "1" else { return }
-        FileHandle.standardError.write(Data("[mRemoteNG] \(message)\n".utf8))
+        guard ProcessInfo.processInfo.environment["DARI_DEBUG"] == "1" else { return }
+        FileHandle.standardError.write(Data("[Dari] \(message)\n".utf8))
     }
 
     private enum Scancode {

@@ -83,7 +83,7 @@ static _Thread_local int server_major, server_minor;
 static os_log_t vnc_log(void) {
     static os_log_t log;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ log = os_log_create("com.mremoteng.mac", "vnc"); });
+    dispatch_once(&once, ^{ log = os_log_create("io.github.venomi.dari", "vnc"); });
     return log;
 }
 

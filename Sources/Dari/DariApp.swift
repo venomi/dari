@@ -1,10 +1,11 @@
 import SwiftUI
 
 @main
-struct mRemoteNGmacApp: App {
+struct DariApp: App {
     @StateObject private var state = AppState()
 
     init() {
+        AppIdentity.migrateFromLegacyName()
         Self.raiseOpenFileLimit()
     }
 

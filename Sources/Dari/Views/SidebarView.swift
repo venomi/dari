@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// Sidebar drags carry the node id with a prefix, so text dragged in from other
 /// apps is never taken for a connection.
 enum SidebarDrag {
-    static let prefix = "mremoteng-node:"
+    static let prefix = "dari-node:"
     static let types: [UTType] = [.utf8PlainText]
 
     static func provider(for node: ConnectionNode) -> NSItemProvider {

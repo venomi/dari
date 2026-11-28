@@ -11,7 +11,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
-                .navigationTitle("mRemoteNG")
+                .navigationTitle("Dari")
                 .toolbar { sidebarToolbar }
                 .searchable(text: $state.searchText, prompt: "Search connections…")
         } detail: {

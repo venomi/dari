@@ -1,13 +1,16 @@
 #!/bin/bash
 set -euo pipefail
 
-APP_NAME="mRemoteNG"
-BUNDLE_ID="com.mremoteng.mac"
-VERSION="1.0.0"
+APP_NAME="Dari"
+BUNDLE_ID="io.github.venomi.dari"
+# Version shown to users (CFBundleShortVersionString) and the build number
+# (CFBundleVersion). Override per build: VERSION=1.2.0 BUILD=42 ./build-app.sh
+VERSION="${VERSION:-1.0.0}"
+BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 MIN_MACOS="13.0"
-BINARY_TARGET="mRemoteNGmac"
+BINARY_TARGET="Dari"
 APP_BUNDLE="${APP_NAME}.app"
-ENTITLEMENTS="mRemoteNG.entitlements"
+ENTITLEMENTS="Dari.entitlements"
 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
@@ -40,9 +43,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <key>CFBundleName</key>
     <string>${APP_NAME}</string>
     <key>CFBundleDisplayName</key>
-    <string>mRemoteNG</string>
+    <string>${APP_NAME}</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>${BUILD}</string>
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundlePackageType</key>
@@ -58,7 +61,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>mRemoteNG for macOS</string>
+    <string>Dari</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -75,7 +78,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
         </dict>
     </array>
     <key>NSAppleEventsUsageDescription</key>
-    <string>mRemoteNG uses Terminal to open SSH, Telnet, and other connections.</string>
+    <string>Dari uses Terminal to open Telnet and other connections.</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -89,10 +92,8 @@ printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 # ── App Icon ─────────────────────────────────────────────────────────────────
 echo "▶ Installing app icon..."
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BUNDLED_ICNS="${SCRIPT_DIR}/Sources/mRemoteNGmac/Resources/AppIcon.icns"
-ICO_URL="https://raw.githubusercontent.com/mRemoteNG/mRemoteNG/v1.78.2-dev/mRemoteNG/Resources/mRemoteNG_Icon.ico"
-TMP_ICO="/tmp/mRemoteNG_Icon.ico"
-ICONSET_DIR="/tmp/mRemoteNG.iconset"
+BUNDLED_ICNS="${SCRIPT_DIR}/Sources/Dari/Resources/AppIcon.icns"
+ICONSET_DIR="$(mktemp -d -t dari)/Dari.iconset"
 ICNS_OUT="${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
 if [ -f "${BUNDLED_ICNS}" ]; then
@@ -181,7 +182,7 @@ else
     done
     # Ad-hoc signatures carry no Team ID, so hardened-runtime library validation
     # would refuse the bundled FreeRDP dylibs. Developer ID builds keep it on.
-    ADHOC_ENTITLEMENTS="$(mktemp -t mremoteng-entitlements).plist"
+    ADHOC_ENTITLEMENTS="$(mktemp -t dari-entitlements).plist"
     cp "${ENTITLEMENTS}" "${ADHOC_ENTITLEMENTS}"
     /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "${ADHOC_ENTITLEMENTS}"
     codesign --force --sign - \

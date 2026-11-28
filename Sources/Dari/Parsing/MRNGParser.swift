@@ -10,7 +10,7 @@ enum MRNGParserError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .fileNotFound: return "File not found"
-        case .invalidXML: return "Invalid XML format — not a mRemoteNG file"
+        case .invalidXML: return "This is not an mRemoteNG connections file (invalid XML)."
         case .versionUnsupported(let v): return "Unsupported config version: \(v)"
         case .wrongPassword: return "Wrong password or corrupted file"
         case .fullFileEncryptionFailed: return "Failed to decrypt fully-encrypted file"

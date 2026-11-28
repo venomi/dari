@@ -94,8 +94,8 @@ final class RemoteFiles: ObservableObject {
     private var remoteHostName: String?
     private var pendingTerminalReport: String?
 
-    private let browseQueue = DispatchQueue(label: "com.mremoteng.mac.sftp.browse")
-    private let transferQueue = DispatchQueue(label: "com.mremoteng.mac.sftp.transfer")
+    private let browseQueue = DispatchQueue(label: "io.github.venomi.dari.sftp.browse")
+    private let transferQueue = DispatchQueue(label: "io.github.venomi.dari.sftp.transfer")
     /// Touched only on browseQueue.
     private var browser: SFTPClient?
 

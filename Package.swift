@@ -8,7 +8,7 @@ let freerdpPrefix = ProcessInfo.processInfo.environment["FREERDP_PREFIX"] ?? "/o
 let libvncPrefix = ProcessInfo.processInfo.environment["LIBVNC_PREFIX"] ?? "/opt/homebrew/opt/libvncserver"
 
 let package = Package(
-    name: "mRemoteNGmac",
+    name: "Dari",
     platforms: [.macOS(.v13)],
     dependencies: [
         .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", from: "1.8.0"),
@@ -47,14 +47,14 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "mRemoteNGmac",
+            name: "Dari",
             dependencies: [
                 "CryptoSwift",
                 "CFreeRDPBridge",
                 "CVNCBridge",
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
             ],
-            path: "Sources/mRemoteNGmac"
+            path: "Sources/Dari"
         )
     ]
 )

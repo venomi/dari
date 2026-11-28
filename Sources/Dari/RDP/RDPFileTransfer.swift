@@ -123,7 +123,7 @@ final class RDPRemoteFileOffer {
     // MARK: - Temporary folders
 
     private static let root = FileManager.default.temporaryDirectory
-        .appendingPathComponent("mRemoteNG-clipboard", isDirectory: true)
+        .appendingPathComponent("Dari-clipboard", isDirectory: true)
     private static var serial = 0
 
     /// A new folder per copy. The one before stays: a paste may still be copying

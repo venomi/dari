@@ -19,7 +19,7 @@ struct SSHControl {
     /// A new, unused socket path. Unix socket paths are limited to 104 bytes, so it
     /// lives in a short per-user folder rather than the app's caches.
     init(node: ConnectionNode) {
-        let folder = "/tmp/mremoteng-\(getuid())"
+        let folder = "/tmp/dari-\(getuid())"
         mkdir(folder, 0o700)
         chmod(folder, 0o700)
         let name = UUID().uuidString.prefix(8).lowercased()

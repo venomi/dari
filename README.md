@@ -1,6 +1,7 @@
-# mRemoteNG for macOS
+# Dari
 
-A native macOS client for mRemoteNG connections. It keeps its own encrypted connection list and imports and exports mRemoteNG files (`confCons.xml` and backups exported on Windows).
+Dari is a native macOS remote connection manager. It keeps its own encrypted connection list and imports and exports mRemoteNG connection files (`confCons.xml` and backups exported on Windows).
+
 RDP, VNC and SSH sessions run inside the app, as tabs in the detail pane: RDP and VNC with embedded FreeRDP 3 and LibVNCClient engines, SSH with the system's OpenSSH client in an embedded terminal (SwiftTerm).
 Other protocols are handed off to macOS apps (Terminal for Telnet, the browser for HTTP/S).
 
@@ -17,7 +18,8 @@ Other protocols are handed off to macOS apps (Terminal for Telnet, the browser f
 
 ```sh
 swift build                 # debug build
-./build-app.sh              # release mRemoteNG.app + zip, FreeRDP and LibVNCClient dylibs bundled into Contents/Frameworks
+./build-app.sh              # release Dari.app + zip, FreeRDP and LibVNCClient dylibs bundled into Contents/Frameworks
+VERSION=1.1.0 ./build-app.sh  # the same, with a version number (see Versions and releases)
 ```
 
 `build-app.sh` signs with a Developer ID certificate when one is in the keychain, otherwise ad-hoc.
@@ -25,19 +27,28 @@ swift build                 # debug build
 ## Connections
 
 - Add connections and folders with the + button, File ▸ New Connection / New Folder, or a folder's context menu. Changes are saved as they are made.
-- The list lives in `~/Library/Application Support/mRemoteNG/connections.xml`: mRemoteNG's XML format with full-file encryption, under a random key kept in the login Keychain (`com.mremoteng.mac`). Without that Keychain item the file cannot be read, so use Export to back up or move connections.
+- The list lives in `~/Library/Application Support/Dari/connections.xml`: mRemoteNG's XML format with full-file encryption, under a random key kept in the login Keychain (`io.github.venomi.dari`). Without that Keychain item the file cannot be read, so use Export to back up or move connections.
 - File ▸ Import Connections… (or dropping a file on the window) adds the connections of a mRemoteNG file to the list, asking for the file's password when it has one.
 - File ▸ Export Connections… writes everything, and a row's Export… writes that connection or folder, to a mRemoteNG file fully encrypted with a password you choose. The file uses mRemoteNG's full-file encryption layout; opening it in mRemoteNG on Windows has not been tested.
+
+### Upgrading from "mRemoteNG for macOS"
+
+Dari's first launch copies what the earlier name saved: settings (`com.mremoteng.mac`), the connection list (`~/Library/Application Support/mRemoteNG/`) and, when it is first read, the Keychain key. macOS may ask once whether Dari may use the key stored by the old app; choose Always Allow. The old copies are left in place and can be deleted once Dari shows your connections.
+
+## Versions and releases
+
+- `build-app.sh` writes the version shown to users (`CFBundleShortVersionString`, from `VERSION`, default 1.0.0) and a build number (`CFBundleVersion`, from `BUILD`, default the git commit count). Dari ▸ About Dari shows both.
+- To release: pick the next version (major.minor.patch), run `VERSION=x.y.z ./build-app.sh`, tag the commit (`git tag vx.y.z && git push --tags`) and attach `Dari-x.y.z-macOS.zip` to a GitHub release with its changes.
 
 ## Layout
 
 - `Sources/CFreeRDPBridge/`: small C facade over libfreerdp3 (session thread, frame buffer, input)
 - `Sources/CVNCBridge/`: small C facade over LibVNCClient (session thread, frame buffer, input)
-- `Sources/mRemoteNGmac/RDP/`, `VNC/`: Swift session wrappers and input views for each protocol
-- `Sources/mRemoteNGmac/Sessions/`: tab manager and the shared render view
-- `Sources/mRemoteNGmac/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
-- `Sources/mRemoteNGmac/Parsing`, `Crypto/`: mRemoteNG file format and encryption
-- `Sources/mRemoteNGmac/Models/ConnectionStore.swift`: the encrypted connection list
+- `Sources/Dari/RDP/`, `VNC/`: Swift session wrappers and input views for each protocol
+- `Sources/Dari/Sessions/`: tab manager and the shared render view
+- `Sources/Dari/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
+- `Sources/Dari/Parsing`, `Crypto/`: mRemoteNG file format and encryption
+- `Sources/Dari/Models/ConnectionStore.swift`: the encrypted connection list
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
 
 ## RDP features
