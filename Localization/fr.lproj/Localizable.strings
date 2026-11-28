@@ -36,6 +36,9 @@
 "Cancelled." = "Annulé.";
 "Cancelling…" = "Annulation…";
 "Caps Lock Switches Korean/English" = "Verr. Maj bascule entre coréen et anglais";
+"Check Now" = "Vérifier maintenant";
+"Check for Updates Automatically" = "Rechercher automatiquement les mises à jour";
+"Check for Updates…" = "Rechercher les mises à jour…";
 "Clipboard" = "Presse-papiers";
 "Close Tab" = "Fermer l’onglet";
 "Colors" = "Couleurs";
@@ -55,6 +58,7 @@
 "Copy Path" = "Copier le chemin";
 "Copy password" = "Copier le mot de passe";
 "Copying from %@" = "Copie depuis %@";
+"Could not check for updates" = "Impossible de rechercher les mises à jour";
 "Could not copy the files from %@." = "Impossible de copier les fichiers depuis %@.";
 "Could not create %@." = "Impossible de créer %@.";
 "Could not drop the files on %@" = "Impossible de déposer les fichiers sur %@";
@@ -69,8 +73,10 @@
 "Credentials" = "Identifiants";
 "Credentials for %@" = "Identifiants pour %@";
 "Dari" = "Dari";
+"Dari %@ is available" = "Dari %@ est disponible";
 "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG." = "Dari est un projet indépendant. Il n’est ni affilié au projet mRemoteNG, ni approuvé ou pris en charge par celui-ci. mRemoteNG n’est mentionné que pour décrire la compatibilité des fichiers. Veuillez signaler les problèmes liés à Dari à Dari, et non à mRemoteNG.";
 "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty." = "Dari est un logiciel libre, distribué sous la licence publique générale GNU, version 3 ou ultérieure. Il est fourni sans aucune garantie.";
+"Dari is up to date" = "Dari est à jour";
 "Decryption failed" = "Échec du déchiffrement";
 "Default" = "Par défaut";
 "Default Text Size" = "Taille du texte par défaut";
@@ -89,6 +95,7 @@
 "Domain" = "Domaine";
 "Domain (optional)" = "Domaine (facultatif)";
 "Done · %@" = "Terminé · %@";
+"Download" = "Télécharger";
 "Download Here" = "Télécharger ici";
 "Download To…" = "Télécharger dans…";
 "Download the selected items (%lld) to:" = "Télécharger les éléments sélectionnés (%lld) dans :";
@@ -130,6 +137,9 @@
 "Fullscreen" = "Plein écran";
 "Gateway Host" = "Hôte de la passerelle";
 "General" = "Général";
+"GitHub answered with HTTP status %lld." = "GitHub a répondu avec le code HTTP %lld.";
+"GitHub is limiting requests right now. Try again later." = "GitHub limite actuellement les requêtes. Réessayez plus tard.";
+"GitHub's answer could not be read." = "La réponse de GitHub n’a pas pu être lue.";
 "Go to Home Folder" = "Aller au dossier de départ";
 "Hide password" = "Masquer le mot de passe";
 "High" = "Élevée";
@@ -169,11 +179,13 @@
 "No connections yet" = "Aucune connexion pour l’instant";
 "No hostname specified" = "Aucun nom d’hôte indiqué";
 "No path was returned." = "Aucun chemin n’a été renvoyé.";
+"No release of Dari has been published yet." = "Aucune version de Dari n’a encore été publiée.";
 "No such file or folder." = "Fichier ou dossier introuvable.";
 "Not connected." = "Non connecté.";
 "Notes" = "Notes";
 "Nothing to download." = "Rien à télécharger.";
 "OK" = "OK";
+"Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking." = "Une fois par jour, Dari demande à GitHub si une version plus récente a été publiée. Rien n’est téléchargé sans votre accord.";
 "Open" = "Ouvrir";
 "Open sessions will be disconnected." = "Les sessions ouvertes seront déconnectées.";
 "Panel" = "Panneau";
@@ -222,6 +234,7 @@
 "Show password" = "Afficher le mot de passe";
 "Size" = "Taille";
 "Skip Existing" = "Ignorer les existants";
+"Skip This Version" = "Ignorer cette version";
 "Smaller Text" = "Texte plus petit";
 "Smart Cards" = "Cartes à puce";
 "Smart Size" = "Ajustement intelligent";
@@ -273,6 +286,7 @@
 "VNC Settings" = "Réglages VNC";
 "Verify the certificate for %@" = "Vérifiez le certificat de %@";
 "Version %@ (%@)" = "Version %@ (%@)";
+"Version %@ is the latest release." = "La version %@ est la plus récente.";
 "View Only" = "Lecture seule";
 "Waiting for the SSH sign-in…" = "En attente de la connexion SSH…";
 "Waiting · %@" = "En attente · %@";
@@ -281,6 +295,7 @@
 "Wrong password" = "Mot de passe incorrect";
 "Wrong password or corrupted file" = "Mot de passe incorrect ou fichier endommagé";
 "Yes" = "Oui";
+"You have version %@." = "Vous utilisez la version %@.";
 "could not generate a key" = "impossible de générer une clé";
 "no key in the Keychain" = "aucune clé dans le trousseau";
 "ssh was stopped (signal %d)." = "ssh a été arrêté (signal %d).";

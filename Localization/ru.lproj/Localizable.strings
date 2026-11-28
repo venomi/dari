@@ -36,6 +36,9 @@
 "Cancelled." = "Отменено.";
 "Cancelling…" = "Отмена…";
 "Caps Lock Switches Korean/English" = "Caps Lock переключает корейский/английский";
+"Check Now" = "Проверить сейчас";
+"Check for Updates Automatically" = "Автоматически проверять обновления";
+"Check for Updates…" = "Проверить обновления…";
 "Clipboard" = "Буфер обмена";
 "Close Tab" = "Закрыть вкладку";
 "Colors" = "Цвета";
@@ -55,6 +58,7 @@
 "Copy Path" = "Скопировать путь";
 "Copy password" = "Скопировать пароль";
 "Copying from %@" = "Копирование с %@";
+"Could not check for updates" = "Не удалось проверить обновления";
 "Could not copy the files from %@." = "Не удалось скопировать файлы с %@.";
 "Could not create %@." = "Не удалось создать %@.";
 "Could not drop the files on %@" = "Не удалось перенести файлы на %@";
@@ -69,8 +73,10 @@
 "Credentials" = "Учетные данные";
 "Credentials for %@" = "Учетные данные для %@";
 "Dari" = "Dari";
+"Dari %@ is available" = "Доступна версия Dari %@";
 "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG." = "Dari — независимый проект. Он не связан с проектом mRemoteNG, не одобрен и не поддерживается им. mRemoteNG упоминается только для описания совместимости файлов. Сообщайте о проблемах с Dari разработчикам Dari, а не mRemoteNG.";
 "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty." = "Dari — свободное программное обеспечение, распространяемое по лицензии GNU General Public License версии 3 или более поздней. Предоставляется без каких-либо гарантий.";
+"Dari is up to date" = "Установлена последняя версия Dari";
 "Decryption failed" = "Ошибка расшифровки";
 "Default" = "По умолчанию";
 "Default Text Size" = "Стандартный размер текста";
@@ -89,6 +95,7 @@
 "Domain" = "Домен";
 "Domain (optional)" = "Домен (необязательно)";
 "Done · %@" = "Готово · %@";
+"Download" = "Загрузить";
 "Download Here" = "Загрузить сюда";
 "Download To…" = "Загрузить в…";
 "Download the selected items (%lld) to:" = "Загрузить выбранные объекты (%lld) в:";
@@ -130,6 +137,9 @@
 "Fullscreen" = "Полноэкранный";
 "Gateway Host" = "Хост шлюза";
 "General" = "Основные";
+"GitHub answered with HTTP status %lld." = "GitHub вернул код состояния HTTP %lld.";
+"GitHub is limiting requests right now. Try again later." = "GitHub сейчас ограничивает число запросов. Повторите попытку позже.";
+"GitHub's answer could not be read." = "Не удалось прочитать ответ GitHub.";
 "Go to Home Folder" = "Перейти в домашнюю папку";
 "Hide password" = "Скрыть пароль";
 "High" = "Высокое";
@@ -169,11 +179,13 @@
 "No connections yet" = "Подключений пока нет";
 "No hostname specified" = "Имя хоста не указано";
 "No path was returned." = "Путь не получен.";
+"No release of Dari has been published yet." = "Выпусков Dari ещё не опубликовано.";
 "No such file or folder." = "Нет такого файла или папки.";
 "Not connected." = "Нет подключения.";
 "Notes" = "Заметки";
 "Nothing to download." = "Нечего загружать.";
 "OK" = "OK";
+"Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking." = "Раз в день Dari проверяет на GitHub, не опубликован ли новый выпуск. Ничего не загружается без вашего согласия.";
 "Open" = "Открыть";
 "Open sessions will be disconnected." = "Открытые сеансы будут отключены.";
 "Panel" = "Панель";
@@ -222,6 +234,7 @@
 "Show password" = "Показать пароль";
 "Size" = "Размер";
 "Skip Existing" = "Пропустить существующие";
+"Skip This Version" = "Пропустить эту версию";
 "Smaller Text" = "Уменьшить текст";
 "Smart Cards" = "Смарт-карты";
 "Smart Size" = "Умное масштабирование";
@@ -273,6 +286,7 @@
 "VNC Settings" = "Настройки VNC";
 "Verify the certificate for %@" = "Проверьте сертификат для %@";
 "Version %@ (%@)" = "Версия %@ (%@)";
+"Version %@ is the latest release." = "Версия %@ — последний выпуск.";
 "View Only" = "Только просмотр";
 "Waiting for the SSH sign-in…" = "Ожидание входа по SSH…";
 "Waiting · %@" = "Ожидание · %@";
@@ -281,6 +295,7 @@
 "Wrong password" = "Неверный пароль";
 "Wrong password or corrupted file" = "Неверный пароль или файл поврежден";
 "Yes" = "Да";
+"You have version %@." = "У вас установлена версия %@.";
 "could not generate a key" = "не удалось создать ключ";
 "no key in the Keychain" = "нет ключа в связке ключей";
 "ssh was stopped (signal %d)." = "ssh остановлен (сигнал %d).";

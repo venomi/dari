@@ -67,6 +67,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
 struct GeneralSettingsView: View {
     @State private var language = AppLanguage.selected
+    @AppStorage(UpdateChecker.automaticKey) private var checkUpdates = true
     @State private var askRestart = false
 
     var body: some View {
@@ -87,6 +88,17 @@ struct GeneralSettingsView: View {
             Text("The new language is used after Dari restarts.")
                 .font(.callout)
                 .foregroundColor(.secondary)
+
+            Section {
+                Toggle("Check for Updates Automatically", isOn: $checkUpdates)
+                HStack {
+                    Text("Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking.")
+                        .font(.callout)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Button("Check Now") { UpdateChecker.checkNow() }
+                }
+            }
         }
         .formStyle(.grouped)
         .alert("Restart Dari now?", isPresented: $askRestart) {

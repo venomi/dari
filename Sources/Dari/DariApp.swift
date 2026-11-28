@@ -7,6 +7,7 @@ struct DariApp: App {
     init() {
         AppIdentity.migrateFromLegacyName()
         Self.raiseOpenFileLimit()
+        UpdateChecker.checkInBackgroundIfDue()
     }
 
     /// Apps started from the Finder get a limit of 256 open files. Each RDP session
@@ -74,6 +75,7 @@ private struct AboutMenuItem: View {
 
     var body: some View {
         Button("About Dari") { openWindow(id: Self.windowID) }
+        Button("Check for Updates…") { UpdateChecker.checkNow() }
     }
 }
 

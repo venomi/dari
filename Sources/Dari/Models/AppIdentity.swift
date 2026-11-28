@@ -6,7 +6,9 @@ enum AppIdentity {
     static let name = "Dari"
     static let bundleID = "io.github.venomi.dari"
     static let supportFolderName = "Dari"
-    static let sourceURL = URL(string: "https://github.com/venomi/mRemoteNG-mac")!
+    /// owner/name on GitHub, for the source link and update checks.
+    static let githubRepository = "venomi/mRemoteNG-mac"
+    static let sourceURL = URL(string: "https://github.com/\(githubRepository)")!
 
     static let legacyBundleID = "com.mremoteng.mac"
     static let legacySupportFolderName = "mRemoteNG"

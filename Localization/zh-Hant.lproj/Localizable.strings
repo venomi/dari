@@ -36,6 +36,9 @@
 "Cancelled." = "已取消。";
 "Cancelling…" = "正在取消…";
 "Caps Lock Switches Korean/English" = "大寫鎖定鍵切換韓文/英文";
+"Check Now" = "立即檢查";
+"Check for Updates Automatically" = "自動檢查更新";
+"Check for Updates…" = "檢查更新項目…";
 "Clipboard" = "剪貼板";
 "Close Tab" = "關閉標籤頁";
 "Colors" = "顏色";
@@ -55,6 +58,7 @@
 "Copy Path" = "拷貝路徑";
 "Copy password" = "拷貝密碼";
 "Copying from %@" = "正在從 %@ 拷貝";
+"Could not check for updates" = "無法檢查更新項目";
 "Could not copy the files from %@." = "無法從 %@ 拷貝檔案。";
 "Could not create %@." = "無法製作 %@。";
 "Could not drop the files on %@" = "無法將檔案拖放到 %@";
@@ -69,8 +73,10 @@
 "Credentials" = "憑證";
 "Credentials for %@" = "%@ 的憑證";
 "Dari" = "Dari";
+"Dari %@ is available" = "現已推出 Dari %@";
 "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG." = "Dari 是獨立專案，與 mRemoteNG 專案無任何關聯，亦未獲其認可或支援。提及 mRemoteNG 僅為說明檔案相容性。如 Dari 有任何問題，請回報給 Dari，而非 mRemoteNG。";
 "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty." = "Dari 是自由軟體，依據 GNU 通用公共授權條款（GPL）第 3 版或更新版本授權。本軟體不提供任何擔保。";
+"Dari is up to date" = "Dari 已是最新版本";
 "Decryption failed" = "解密失敗";
 "Default" = "預設";
 "Default Text Size" = "預設文字大小";
@@ -89,6 +95,7 @@
 "Domain" = "網域";
 "Domain (optional)" = "網域（選用）";
 "Done · %@" = "完成 · %@";
+"Download" = "下載";
 "Download Here" = "下載到這裡";
 "Download To…" = "下載到…";
 "Download the selected items (%lld) to:" = "將所選項目（%lld）下載到：";
@@ -130,6 +137,9 @@
 "Fullscreen" = "全螢幕";
 "Gateway Host" = "閘道器主機";
 "General" = "一般";
+"GitHub answered with HTTP status %lld." = "GitHub 回傳了 HTTP 狀態碼 %lld。";
+"GitHub is limiting requests right now. Try again later." = "GitHub 目前正在限制要求。請稍後再試一次。";
+"GitHub's answer could not be read." = "無法讀取 GitHub 的回應。";
 "Go to Home Folder" = "前往個人專屬檔案夾";
 "Hide password" = "隱藏密碼";
 "High" = "高";
@@ -169,11 +179,13 @@
 "No connections yet" = "尚無連線";
 "No hostname specified" = "未指定主機名稱";
 "No path was returned." = "未傳回路徑。";
+"No release of Dari has been published yet." = "Dari 尚未發佈任何版本。";
 "No such file or folder." = "沒有此檔案或檔案夾。";
 "Not connected." = "未連線。";
 "Notes" = "備忘錄";
 "Nothing to download." = "沒有可下載的項目。";
 "OK" = "好";
+"Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking." = "Dari 每天會向 GitHub 查詢一次是否發佈了新版本。未經詢問不會下載任何內容。";
 "Open" = "打開";
 "Open sessions will be disconnected." = "開啟中的工作階段將會中斷連線。";
 "Panel" = "面板";
@@ -222,6 +234,7 @@
 "Show password" = "顯示密碼";
 "Size" = "大小";
 "Skip Existing" = "略過現有項目";
+"Skip This Version" = "略過此版本";
 "Smaller Text" = "縮小文字";
 "Smart Cards" = "智慧卡";
 "Smart Size" = "智慧型大小";
@@ -273,6 +286,7 @@
 "VNC Settings" = "VNC 設定";
 "Verify the certificate for %@" = "驗證 %@ 的憑證";
 "Version %@ (%@)" = "版本 %1$@（%2$@）";
+"Version %@ is the latest release." = "版本 %@ 是最新發佈的版本。";
 "View Only" = "僅檢視";
 "Waiting for the SSH sign-in…" = "正在等待 SSH 登入…";
 "Waiting · %@" = "等待中 · %@";
@@ -281,6 +295,7 @@
 "Wrong password" = "密碼錯誤";
 "Wrong password or corrupted file" = "密碼錯誤或檔案已損毀";
 "Yes" = "是";
+"You have version %@." = "你目前使用的是版本 %@。";
 "could not generate a key" = "無法產生鑰匙";
 "no key in the Keychain" = "鑰匙圈中沒有鑰匙";
 "ssh was stopped (signal %d)." = "ssh 已停止（訊號 %d）。";

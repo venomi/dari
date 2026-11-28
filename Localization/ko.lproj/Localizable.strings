@@ -36,6 +36,9 @@
 "Cancelled." = "취소되었습니다.";
 "Cancelling…" = "취소하는 중…";
 "Caps Lock Switches Korean/English" = "Caps Lock으로 한/영 전환";
+"Check Now" = "지금 확인";
+"Check for Updates Automatically" = "자동으로 업데이트 확인";
+"Check for Updates…" = "업데이트 확인…";
 "Clipboard" = "클립보드";
 "Close Tab" = "탭 닫기";
 "Colors" = "색상";
@@ -55,6 +58,7 @@
 "Copy Path" = "경로 복사";
 "Copy password" = "암호 복사";
 "Copying from %@" = "%@에서 복사하는 중";
+"Could not check for updates" = "업데이트를 확인할 수 없음";
 "Could not copy the files from %@." = "%@에서 파일을 복사할 수 없습니다.";
 "Could not create %@." = "%@을(를) 생성할 수 없습니다.";
 "Could not drop the files on %@" = "%@에 파일을 드롭할 수 없음";
@@ -69,8 +73,10 @@
 "Credentials" = "자격 증명";
 "Credentials for %@" = "%@의 자격 증명";
 "Dari" = "Dari";
+"Dari %@ is available" = "Dari %@ 버전을 사용할 수 있습니다";
 "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG." = "Dari는 독립적인 프로젝트입니다. mRemoteNG 프로젝트와 제휴하거나 mRemoteNG 프로젝트의 보증 또는 지원을 받지 않습니다. mRemoteNG는 파일 호환성을 설명하기 위해서만 언급됩니다. Dari 관련 문제는 mRemoteNG가 아닌 Dari에 보고하십시오.";
 "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty." = "Dari는 GNU 일반 공중 사용 허가서(GPL) 버전 3 또는 그 이후 버전에 따라 배포되는 자유 소프트웨어입니다. 어떠한 보증도 제공하지 않습니다.";
+"Dari is up to date" = "Dari가 최신 버전입니다";
 "Decryption failed" = "복호화 실패";
 "Default" = "기본값";
 "Default Text Size" = "기본 텍스트 크기";
@@ -89,6 +95,7 @@
 "Domain" = "도메인";
 "Domain (optional)" = "도메인(선택 사항)";
 "Done · %@" = "완료 · %@";
+"Download" = "다운로드";
 "Download Here" = "여기에 다운로드";
 "Download To…" = "다운로드 위치…";
 "Download the selected items (%lld) to:" = "선택한 항목(%lld개)을 다운로드할 위치:";
@@ -130,6 +137,9 @@
 "Fullscreen" = "전체 화면";
 "Gateway Host" = "게이트웨이 호스트";
 "General" = "일반";
+"GitHub answered with HTTP status %lld." = "GitHub가 HTTP 상태 %lld(으)로 응답했습니다.";
+"GitHub is limiting requests right now. Try again later." = "현재 GitHub가 요청 수를 제한하고 있습니다. 나중에 다시 시도하십시오.";
+"GitHub's answer could not be read." = "GitHub의 응답을 읽을 수 없습니다.";
 "Go to Home Folder" = "홈 폴더로 이동";
 "Hide password" = "암호 가리기";
 "High" = "높음";
@@ -169,11 +179,13 @@
 "No connections yet" = "아직 연결 없음";
 "No hostname specified" = "호스트 이름이 지정되지 않음";
 "No path was returned." = "경로가 반환되지 않았습니다.";
+"No release of Dari has been published yet." = "아직 게시된 Dari 릴리스가 없습니다.";
 "No such file or folder." = "해당 파일 또는 폴더가 없습니다.";
 "Not connected." = "연결되지 않았습니다.";
 "Notes" = "메모";
 "Nothing to download." = "다운로드할 항목이 없습니다.";
 "OK" = "확인";
+"Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking." = "하루에 한 번 GitHub에 새 릴리스가 게시되었는지 확인합니다. 묻지 않고 다운로드하는 것은 없습니다.";
 "Open" = "열기";
 "Open sessions will be disconnected." = "열려 있는 세션의 연결이 해제됩니다.";
 "Panel" = "패널";
@@ -222,6 +234,7 @@
 "Show password" = "암호 보기";
 "Size" = "크기";
 "Skip Existing" = "기존 항목 건너뛰기";
+"Skip This Version" = "이 버전 건너뛰기";
 "Smaller Text" = "텍스트 작게";
 "Smart Cards" = "스마트 카드";
 "Smart Size" = "스마트 크기 조절";
@@ -273,6 +286,7 @@
 "VNC Settings" = "VNC 설정";
 "Verify the certificate for %@" = "%@의 인증서를 확인하십시오";
 "Version %@ (%@)" = "버전 %@(%@)";
+"Version %@ is the latest release." = "%@ 버전이 최신 릴리스입니다.";
 "View Only" = "보기 전용";
 "Waiting for the SSH sign-in…" = "SSH 로그인을 기다리는 중…";
 "Waiting · %@" = "대기 중 · %@";
@@ -281,6 +295,7 @@
 "Wrong password" = "잘못된 암호";
 "Wrong password or corrupted file" = "잘못된 암호 또는 손상된 파일";
 "Yes" = "예";
+"You have version %@." = "현재 %@ 버전을 사용하고 있습니다.";
 "could not generate a key" = "키를 생성할 수 없음";
 "no key in the Keychain" = "키체인에 키가 없음";
 "ssh was stopped (signal %d)." = "ssh가 중지되었습니다(신호 %d).";

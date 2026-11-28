@@ -54,6 +54,8 @@ Add the missing keys to each language, or put `{ "English": "translation" }` in 
 
 - `build-app.sh` writes the version shown to users (`CFBundleShortVersionString`, from `VERSION`, default 1.0.0) and a build number (`CFBundleVersion`, from `BUILD`, default the git commit count). Dari ▸ About Dari shows both.
 - To release: pick the next version (major.minor.patch), run `VERSION=x.y.z ./build-app.sh`, tag the commit (`git tag vx.y.z && git push --tags`) and attach `Dari-x.y.z-macOS.zip` to a GitHub release with its changes.
+- Update check: Dari ▸ Check for Updates…, and once a day at launch (Settings ▸ General ▸ Check for Updates Automatically), Dari reads the repository's latest release from the GitHub API and compares its tag with its own version. If it is newer it shows the release notes and offers Download (the attached zip, plus the release page), Later or Skip This Version. Nothing is downloaded or installed on its own, and the request sends only the app version (as the User-Agent).
+- For the check to see a release, it must be published (not a draft or pre-release), its tag must be the version (`v1.2.0` or `1.2.0`), and the app built with `VERSION=1.2.0` should be attached as `Dari-1.2.0-macOS.zip`. The repository is `AppIdentity.githubRepository` in `Sources/Dari/Models/AppIdentity.swift`; update it if the repository is renamed (GitHub also redirects the old name).
 
 ## License
 
@@ -77,7 +79,7 @@ The libraries bundled with the app keep their own licenses, all compatible with 
 - `Sources/Dari/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
 - `Sources/Dari/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/Dari/Models/ConnectionStore.swift`: the encrypted connection list
-- `Sources/Dari/App/`: About window and the language setting
+- `Sources/Dari/App/`: About window, the language setting and the update check
 - `Localization/`: translations, one `.lproj` folder per language
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
 - `scripts/collect-licenses.py`, `scripts/localization.py`: license notices and translation checks

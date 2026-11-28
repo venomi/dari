@@ -36,6 +36,9 @@
 "Cancelled." = "Cancelled.";
 "Cancelling…" = "Cancelling…";
 "Caps Lock Switches Korean/English" = "Caps Lock Switches Korean/English";
+"Check Now" = "Check Now";
+"Check for Updates Automatically" = "Check for Updates Automatically";
+"Check for Updates…" = "Check for Updates…";
 "Clipboard" = "Clipboard";
 "Close Tab" = "Close Tab";
 "Colors" = "Colors";
@@ -55,6 +58,7 @@
 "Copy Path" = "Copy Path";
 "Copy password" = "Copy password";
 "Copying from %@" = "Copying from %@";
+"Could not check for updates" = "Could not check for updates";
 "Could not copy the files from %@." = "Could not copy the files from %@.";
 "Could not create %@." = "Could not create %@.";
 "Could not drop the files on %@" = "Could not drop the files on %@";
@@ -69,8 +73,10 @@
 "Credentials" = "Credentials";
 "Credentials for %@" = "Credentials for %@";
 "Dari" = "Dari";
+"Dari %@ is available" = "Dari %@ is available";
 "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG." = "Dari is an independent project. It is not affiliated with, endorsed by or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari to Dari, not to mRemoteNG.";
 "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty." = "Dari is free software, licensed under the GNU General Public License, version 3 or later. It comes with no warranty.";
+"Dari is up to date" = "Dari is up to date";
 "Decryption failed" = "Decryption failed";
 "Default" = "Default";
 "Default Text Size" = "Default Text Size";
@@ -89,6 +95,7 @@
 "Domain" = "Domain";
 "Domain (optional)" = "Domain (optional)";
 "Done · %@" = "Done · %@";
+"Download" = "Download";
 "Download Here" = "Download Here";
 "Download To…" = "Download To…";
 "Download the selected items (%lld) to:" = "Download the selected items (%lld) to:";
@@ -130,6 +137,9 @@
 "Fullscreen" = "Fullscreen";
 "Gateway Host" = "Gateway Host";
 "General" = "General";
+"GitHub answered with HTTP status %lld." = "GitHub answered with HTTP status %lld.";
+"GitHub is limiting requests right now. Try again later." = "GitHub is limiting requests right now. Try again later.";
+"GitHub's answer could not be read." = "GitHub's answer could not be read.";
 "Go to Home Folder" = "Go to Home Folder";
 "Hide password" = "Hide password";
 "High" = "High";
@@ -169,11 +179,13 @@
 "No connections yet" = "No connections yet";
 "No hostname specified" = "No hostname specified";
 "No path was returned." = "No path was returned.";
+"No release of Dari has been published yet." = "No release of Dari has been published yet.";
 "No such file or folder." = "No such file or folder.";
 "Not connected." = "Not connected.";
 "Notes" = "Notes";
 "Nothing to download." = "Nothing to download.";
 "OK" = "OK";
+"Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking." = "Once a day, Dari asks GitHub whether a newer release has been published. Nothing is downloaded without asking.";
 "Open" = "Open";
 "Open sessions will be disconnected." = "Open sessions will be disconnected.";
 "Panel" = "Panel";
@@ -222,6 +234,7 @@
 "Show password" = "Show password";
 "Size" = "Size";
 "Skip Existing" = "Skip Existing";
+"Skip This Version" = "Skip This Version";
 "Smaller Text" = "Smaller Text";
 "Smart Cards" = "Smart Cards";
 "Smart Size" = "Smart Size";
@@ -273,6 +286,7 @@
 "VNC Settings" = "VNC Settings";
 "Verify the certificate for %@" = "Verify the certificate for %@";
 "Version %@ (%@)" = "Version %@ (%@)";
+"Version %@ is the latest release." = "Version %@ is the latest release.";
 "View Only" = "View Only";
 "Waiting for the SSH sign-in…" = "Waiting for the SSH sign-in…";
 "Waiting · %@" = "Waiting · %@";
@@ -281,6 +295,7 @@
 "Wrong password" = "Wrong password";
 "Wrong password or corrupted file" = "Wrong password or corrupted file";
 "Yes" = "Yes";
+"You have version %@." = "You have version %@.";
 "could not generate a key" = "could not generate a key";
 "no key in the Keychain" = "no key in the Keychain";
 "ssh was stopped (signal %d)." = "ssh was stopped (signal %d).";
