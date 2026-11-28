@@ -265,7 +265,7 @@ struct RemoteFileTable: NSViewRepresentable {
         table.draggingDestinationFeedbackStyle = .regular
         context.coordinator.table = table
 
-        let scroll = NSScrollView()
+        let scroll = ColumnFittingScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -477,6 +477,31 @@ struct RemoteFileTable: NSViewRepresentable {
             info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
                                                 options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         }
+    }
+}
+
+/// Hides the Modified, then the Size column when the panel is too narrow for
+/// them, so the names never need horizontal scrolling.
+final class ColumnFittingScrollView: NSScrollView {
+    static let sizeColumnMinWidth: CGFloat = 200
+    static let dateColumnMinWidth: CGFloat = 320
+
+    override func tile() {
+        super.tile()
+        guard let table = documentView as? NSTableView else { return }
+        let width = contentSize.width
+        for column in table.tableColumns {
+            switch column.identifier.rawValue {
+            case "size": column.isHidden = width < Self.sizeColumnMinWidth
+            case "date": column.isHidden = width < Self.dateColumnMinWidth
+            default: break
+            }
+        }
+        // Name takes whatever the other visible columns leave.
+        guard let name = table.tableColumns.first(where: { $0.identifier.rawValue == "name" }) else { return }
+        let others = table.tableColumns.filter { $0 !== name && !$0.isHidden }
+        let spacing = table.intercellSpacing.width * CGFloat(others.count + 1)
+        name.width = max(name.minWidth, width - others.reduce(0) { $0 + $1.width } - spacing)
     }
 }
 
