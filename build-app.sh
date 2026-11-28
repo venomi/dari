@@ -7,6 +7,7 @@ BUNDLE_ID="io.github.venomi.dari"
 # (CFBundleVersion). Override per build: VERSION=1.2.0 BUILD=42 ./build-app.sh
 VERSION="${VERSION:-1.0.0}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+# The Swift code targets macOS 13; the bundled libraries may need more (below).
 MIN_MACOS="13.0"
 BINARY_TARGET="Dari"
 APP_BUNDLE="${APP_NAME}.app"
@@ -41,6 +42,18 @@ done
 cp NOTICE.md "${APP_BUNDLE}/Contents/Resources/NOTICE.md"
 cp LICENSE "${APP_BUNDLE}/Contents/Resources/LICENSE"
 python3 scripts/collect-licenses.py "${APP_BUNDLE}" > "${APP_BUNDLE}/Contents/Resources/ThirdPartyLicenses.txt"
+
+# ── Minimum macOS ───────────────────────────────────────────────────────────
+# Homebrew builds its libraries for the Mac it runs on, so the bundle can need a
+# newer macOS than the Swift code. Declare the highest requirement, so an older
+# Mac refuses to open the app instead of crashing at launch.
+for f in "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" "${APP_BUNDLE}"/Contents/Frameworks/*.dylib; do
+    v=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
+    if [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$MIN_MACOS" "$v" | sort -V | tail -1)" = "$v" ]; then
+        MIN_MACOS="$v"
+    fi
+done
+echo "▶ Minimum macOS: ${MIN_MACOS}"
 
 # ── Info.plist ──────────────────────────────────────────────────────────────
 cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
