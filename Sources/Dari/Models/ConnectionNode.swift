@@ -65,7 +65,7 @@ enum VNCCompression: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     /// Compression level 0-9, or nil for the default.
     var level: Int? { self == .CompNone ? nil : Int(rawValue.dropFirst(4)) }
-    var title: String { level.map { "Level \($0)" } ?? "Default" }
+    var title: String { level.map { String(localized: "Level \($0)") } ?? String(localized: "Default") }
 }
 
 /// mRemoteNG's VNC encoding setting. `EncHextile` is the value every connection
@@ -89,7 +89,7 @@ enum VNCEncoding: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .EncHextile: return "Automatic"
+        case .EncHextile: return String(localized: "Automatic")
         case .EncTight: return "Tight"
         case .EncZRLE: return "ZRLE"
         case .EncZlib: return "Zlib"
@@ -117,9 +117,9 @@ enum VNCColors: String, CaseIterable, Identifiable {
     }
     var title: String {
         switch self {
-        case .ColNormal: return "Full Color"
-        case .Col16Bit: return "Thousands (16-bit)"
-        case .Col8Bit: return "256 Colors"
+        case .ColNormal: return String(localized: "Full Color")
+        case .Col16Bit: return String(localized: "Thousands (16-bit)")
+        case .Col8Bit: return String(localized: "256 Colors")
         }
     }
     /// The value mRemoteNG's `VNCColors` attribute takes.
@@ -137,6 +137,13 @@ enum VNCImageQuality: String, CaseIterable, Identifiable {
         case .Fast: return 2
         case .Balanced: return 5
         case .High: return 8
+        }
+    }
+    var title: String {
+        switch self {
+        case .Fast: return String(localized: "Fast")
+        case .Balanced: return String(localized: "Balanced")
+        case .High: return String(localized: "High")
         }
     }
 }

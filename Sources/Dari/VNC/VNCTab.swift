@@ -49,7 +49,7 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
 
     override func start() throws {
         guard let session = VNCSession(node: node) else {
-            throw LaunchError.scriptFailed("Could not initialise VNC session")
+            throw LaunchError.scriptFailed(String(localized: "Could not initialise VNC session"))
         }
         session.delegate = self
         sessionView.remoteCursor = .arrow
@@ -64,7 +64,7 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
         // Sent once the server shows it can resize (in its first update).
         updateRemoteSize()
         guard session.start() else {
-            throw LaunchError.scriptFailed("Could not start VNC connection thread")
+            throw LaunchError.scriptFailed(String(localized: "Could not start VNC connection thread"))
         }
     }
 
@@ -126,15 +126,15 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
 
         manager?.activeTabID = id
         let alert = NSAlert()
-        alert.messageText = "Credentials for \(node.hostname)"
+        alert.messageText = String(localized: "Credentials for \(node.hostname)")
         alert.informativeText = needsUsername
-            ? "Enter the user name and password of an account on the remote computer."
-            : "Enter the VNC password."
+            ? String(localized: "Enter the user name and password of an account on the remote computer.")
+            : String(localized: "Enter the VNC password.")
 
         let user = NSTextField(string: node.username)
         let password = NSSecureTextField(string: "")
-        user.placeholderString = "Username"
-        password.placeholderString = "Password"
+        user.placeholderString = String(localized: "Username")
+        password.placeholderString = String(localized: "Password")
         let fields = needsUsername ? [user, password] : [password]
         let stack = NSStackView(views: fields)
         stack.orientation = .vertical
@@ -142,8 +142,8 @@ final class VNCTab: SessionTab, VNCSessionDelegate {
         stack.frame = NSRect(x: 0, y: 0, width: 260, height: needsUsername ? 56 : 24)
         fields.forEach { $0.widthAnchor.constraint(equalToConstant: 260).isActive = true }
         alert.accessoryView = stack
-        alert.addButton(withTitle: "Connect")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Connect"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = needsUsername && node.username.isEmpty ? user : password
 
         present(alert) { response in

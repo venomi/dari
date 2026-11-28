@@ -13,11 +13,11 @@ enum MRNGCryptoError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidBase64: return "Invalid Base64 data"
-        case .dataTooShort: return "Encrypted data is too short"
-        case .decryptionFailed: return "Decryption failed"
-        case .wrongPassword: return "Wrong password"
-        case .unsupportedEngine(let e): return "Unsupported encryption engine: \(e)"
+        case .invalidBase64: return String(localized: "Invalid Base64 data")
+        case .dataTooShort: return String(localized: "Encrypted data is too short")
+        case .decryptionFailed: return String(localized: "Decryption failed")
+        case .wrongPassword: return String(localized: "Wrong password")
+        case .unsupportedEngine(let e): return String(localized: "Unsupported encryption engine: \(e)")
         }
     }
 }

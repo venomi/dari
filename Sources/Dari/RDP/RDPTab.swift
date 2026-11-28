@@ -36,20 +36,20 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         debugLog("drop: \(urls.count) item(s) at \(point.0),\(point.1), connected=\(session?.isConnected == true), clipboard=\(node.redirectClipboard)")
         guard let session, session.isConnected else { return }
         guard node.redirectClipboard else {
-            showDropError("Turn on Clipboard redirection in this connection's settings and reconnect to drop files on the session.")
+            showDropError(String(localized: "Turn on Clipboard redirection in this connection's settings and reconnect to drop files on the session."))
             return
         }
         let serial = session.offerFiles(urls)
         debugLog("drop: offered as clipboard list #\(serial)")
         guard serial != 0 else {
-            showDropError("The session's clipboard is not ready yet. Try again in a moment.")
+            showDropError(String(localized: "The session's clipboard is not ready yet. Try again in a moment."))
             return
         }
         pendingDrop?.timeout.cancel()
         let timeout = DispatchWorkItem { [weak self] in
             guard let self, self.pendingDrop?.serial == serial else { return }
             self.pendingDrop = nil
-            self.showDropError("The remote computer did not take the files.")
+            self.showDropError(String(localized: "The remote computer did not take the files."))
         }
         pendingDrop = (serial, point, timeout)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
@@ -61,7 +61,7 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         drop.timeout.cancel()
         pendingDrop = nil
         guard accepted else {
-            showDropError("The remote computer did not take the files.")
+            showDropError(String(localized: "The remote computer did not take the files."))
             return
         }
         pasteDroppedFiles(at: drop.point)
@@ -97,7 +97,7 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
 
     private func showDropError(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Could not drop the files on \(title)"
+        alert.messageText = String(localized: "Could not drop the files on \(title)")
         alert.informativeText = message
         present(alert) { _ in }
     }
@@ -126,7 +126,7 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         guard let session = RDPSession(node: node, metrics: metrics,
                                        dynamicResolution: followsViewSize,
                                        forceTrueColor: forceTrueColor) else {
-            throw LaunchError.scriptFailed("Could not initialise FreeRDP session")
+            throw LaunchError.scriptFailed(String(localized: "Could not initialise FreeRDP session"))
         }
         session.delegate = self
         session.onLocalClipboardAnswered = { [weak self] serial, accepted in
@@ -139,7 +139,7 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         self.session = session
         status = .connecting
         guard session.start() else {
-            throw LaunchError.scriptFailed("Could not start RDP connection thread")
+            throw LaunchError.scriptFailed(String(localized: "Could not start RDP connection thread"))
         }
     }
 
@@ -201,19 +201,16 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
         let alert = NSAlert()
         alert.alertStyle = info.changed ? .critical : .warning
         alert.messageText = info.changed
-            ? "The certificate for \(info.host) has changed"
-            : "Verify the certificate for \(info.host)"
-        alert.informativeText = """
-            The remote computer's identity could not be verified.
-
-            Common name: \(info.commonName)
-            Subject: \(info.subject)
-            Issuer: \(info.issuer)
-            Fingerprint: \(info.fingerprint)
-            """
-        alert.addButton(withTitle: "Always Trust")
-        alert.addButton(withTitle: "Connect Once")
-        alert.addButton(withTitle: "Cancel")
+            ? String(localized: "The certificate for \(info.host) has changed")
+            : String(localized: "Verify the certificate for \(info.host)")
+        alert.informativeText = String(localized: "The remote computer's identity could not be verified.")
+            + "\n\n" + String(localized: "Common name: \(info.commonName)")
+            + "\n" + String(localized: "Subject: \(info.subject)")
+            + "\n" + String(localized: "Issuer: \(info.issuer)")
+            + "\n" + String(localized: "Fingerprint: \(info.fingerprint)")
+        alert.addButton(withTitle: String(localized: "Always Trust"))
+        alert.addButton(withTitle: String(localized: "Connect Once"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         present(alert) { response in
             switch response {
             case .alertFirstButtonReturn: completion(.acceptPermanently)
@@ -227,23 +224,23 @@ final class RDPTab: SessionTab, RDPSessionDelegate {
                     current: RDPCredentials, completion: @escaping (RDPCredentials?) -> Void) {
         manager?.activeTabID = id
         let alert = NSAlert()
-        alert.messageText = gateway ? "RD Gateway credentials" : "Credentials for \(node.hostname)"
-        alert.informativeText = "Enter the credentials to sign in."
+        alert.messageText = gateway ? String(localized: "RD Gateway credentials") : String(localized: "Credentials for \(node.hostname)")
+        alert.informativeText = String(localized: "Enter the credentials to sign in.")
 
         let user = NSTextField(string: current.username)
         let password = NSSecureTextField(string: current.password)
         let domain = NSTextField(string: current.domain)
-        user.placeholderString = "Username"
-        password.placeholderString = "Password"
-        domain.placeholderString = "Domain (optional)"
+        user.placeholderString = String(localized: "Username")
+        password.placeholderString = String(localized: "Password")
+        domain.placeholderString = String(localized: "Domain (optional)")
         let stack = NSStackView(views: [user, password, domain])
         stack.orientation = .vertical
         stack.spacing = 8
         stack.frame = NSRect(x: 0, y: 0, width: 260, height: 90)
         [user, password, domain].forEach { $0.widthAnchor.constraint(equalToConstant: 260).isActive = true }
         alert.accessoryView = stack
-        alert.addButton(withTitle: "Connect")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Connect"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = current.username.isEmpty ? user : password
 
         present(alert) { response in

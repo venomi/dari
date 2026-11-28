@@ -66,7 +66,7 @@ struct ImportPasswordView: View {
             case .imported:
                 dismiss()
             case .needsPassword:
-                message = "That password is not correct."
+                message = String(localized: "That password is not correct.")
                 password = ""
                 focused = true
             case .failed(let text):
@@ -98,7 +98,7 @@ struct ExportPasswordView: View {
                 .font(.system(size: 40))
                 .foregroundColor(.accentColor)
 
-            Text("Export Connections")
+            Text(String(localized: "Export Connections"))
                 .font(.title2.bold())
 
             Text("\(request.summary) will be saved as an encrypted mRemoteNG file. The password is needed to import or open it, and cannot be recovered.")
@@ -115,7 +115,7 @@ struct ExportPasswordView: View {
             .textFieldStyle(.roundedBorder)
             .frame(width: 280)
 
-            if let text = mismatch ? "The passwords do not match." : message {
+            if let text = mismatch ? String(localized: "The passwords do not match.") : message {
                 Text(text)
                     .font(.callout)
                     .foregroundColor(.red)
@@ -142,14 +142,14 @@ struct ExportPasswordView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.xml]
         panel.nameFieldStringValue = request.suggestedName
-        panel.title = "Export Connections"
-        panel.prompt = "Export"
+        panel.title = String(localized: "Export Connections")
+        panel.prompt = String(localized: "Export")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try state.export(request.nodes, to: url, password: password)
             dismiss()
         } catch {
-            message = "Could not export: \(error.localizedDescription)"
+            message = String(localized: "Could not export: \(error.localizedDescription)")
         }
     }
 }

@@ -59,7 +59,7 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
         outputTail = ""
         if hasRun { terminalView.feed(text: "\r\n") }
         hasRun = true
-        endControl(reason: "Connecting…")
+        endControl(reason: String(localized: "Connecting…"))
         let control = SSHControl(node: node)
         self.control = control
         files.sessionStarted(control)
@@ -76,7 +76,7 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
 
     override func disconnect() {
         if terminalView.process.running { terminalView.terminate() }
-        endControl(reason: "Not connected.")
+        endControl(reason: String(localized: "Not connected."))
     }
 
     private func endControl(reason: String) {
@@ -166,18 +166,18 @@ final class SSHTab: SessionTab, LocalProcessTerminalViewDelegate {
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         // SwiftTerm passes the raw wait status.
         guard let waitStatus = exitCode else {
-            endControl(reason: "Not connected.")
-            status = .disconnected("The connection ended.")
+            endControl(reason: String(localized: "Not connected."))
+            status = .disconnected(String(localized: "The connection ended."))
             return
         }
         let signal = waitStatus & 0x7f
         let code = (waitStatus >> 8) & 0xff
-        endControl(reason: "Not connected.")
+        endControl(reason: String(localized: "Not connected."))
         if signal != 0 {
-            status = .disconnected("ssh was stopped (signal \(signal)).")
+            status = .disconnected(String(localized: "ssh was stopped (signal \(signal))."))
         } else if code == 255 {
             // ssh's own failures: refused, timed out, sign-in failed, connection lost.
-            status = .disconnected("The connection failed or was lost. ssh's message is above.")
+            status = .disconnected(String(localized: "The connection failed or was lost. ssh's message is above."))
         } else {
             manager?.close(self)   // logout or exit; the status is the remote shell's
         }
@@ -250,7 +250,7 @@ final class SSHTerminalView: LocalProcessTerminalView {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard let folder = dropFolder?(), !droppedURLs(sender).isEmpty else { return [] }
-        showDropBanner("Upload to \(folder)")
+        showDropBanner(String(localized: "Upload to \(folder)"))
         return .copy
     }
 

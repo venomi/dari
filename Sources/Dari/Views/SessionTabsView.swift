@@ -80,7 +80,7 @@ struct SessionTabBar: View {
 }
 
 private struct TabButton: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     let isActive: Bool
     let action: () -> Void

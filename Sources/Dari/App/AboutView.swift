@@ -61,7 +61,7 @@ struct LicensesView: View {
             return try? String(contentsOf: url, encoding: .utf8)
         }
         return parts.isEmpty
-            ? "The license files are added when the app is built with build-app.sh."
+            ? String(localized: "The license files are added when the app is built with build-app.sh.")
             : parts.joined(separator: "\n\n")
     }
 }

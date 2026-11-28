@@ -113,8 +113,8 @@ final class RDPRemoteFileOffer {
         if !succeeded && !job.isCancelled {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Could not copy the files from \(sessionName)."
-            alert.informativeText = job.failure ?? "The remote computer stopped sending them."
+            alert.messageText = String(localized: "Could not copy the files from \(sessionName).")
+            alert.informativeText = job.failure ?? String(localized: "The remote computer stopped sending them.")
             alert.runModal()
         }
         return succeeded
@@ -204,7 +204,7 @@ final class RDPFileDownload {
         for file in files where !file.isDirectory {
             if isCancelled { return false }
             guard let size = file.size ?? session.remoteFileSize(file.index) else {
-                return fail("The size of “\(file.path)” could not be read.")
+                return fail(String(localized: "The size of “\(file.path)” could not be read."))
             }
             sizes.append(size)
         }
@@ -238,7 +238,7 @@ final class RDPFileDownload {
                 do {
                     try fm.createDirectory(at: url, withIntermediateDirectories: true)
                 } catch {
-                    return fail("The folder “\(file.path)” could not be created.")
+                    return fail(String(localized: "The folder “\(file.path)” could not be created."))
                 }
                 if let modified = file.modified { folders.append((url, modified)) }
                 continue
@@ -294,7 +294,7 @@ final class RDPFileTransferPanel: NSObject {
     private let titleLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
     private let bar = NSProgressIndicator()
-    private let cancelButton = FirstClickButton(title: "Cancel", target: nil, action: nil)
+    private let cancelButton = FirstClickButton(title: String(localized: "Cancel"), target: nil, action: nil)
     private var timer: Timer?
 
     private static let bytes: ByteCountFormatter = {
@@ -315,7 +315,7 @@ final class RDPFileTransferPanel: NSObject {
         window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 120),
                          styleMask: [.titled], backing: .buffered, defer: true)
         super.init()
-        window.title = "Copying from \(sessionName)"
+        window.title = String(localized: "Copying from \(sessionName)")
         // The paste usually happens in another app, so stay visible above it.
         window.level = .floating
         window.hidesOnDeactivate = false
@@ -380,7 +380,7 @@ final class RDPFileTransferPanel: NSObject {
 
     @objc private func cancel() {
         cancelButton.isEnabled = false
-        titleLabel.stringValue = "Cancelling…"
+        titleLabel.stringValue = String(localized: "Cancelling…")
         job.cancel()
     }
 
@@ -388,7 +388,7 @@ final class RDPFileTransferPanel: NSObject {
         guard !job.isCancelled else { return }
         let p = job.progress
         if p.fileNumber == 0 {
-            titleLabel.stringValue = "Preparing to copy…"
+            titleLabel.stringValue = String(localized: "Preparing to copy…")
         } else if p.fileCount == 1 {
             titleLabel.stringValue = "Copying “\(p.currentName)”"
         } else {

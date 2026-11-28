@@ -9,10 +9,10 @@ enum LaunchError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noHostname: return "No hostname specified"
+        case .noHostname: return String(localized: "No hostname specified")
         case .unsupportedProtocol(let p): return "Protocol \(p) is not supported on macOS"
         case .appNotInstalled(let a): return "\(a) is not installed"
-        case .scriptFailed(let e): return "Launch failed: \(e)"
+        case .scriptFailed(let e): return String(localized: "Launch failed: \(e)")
         }
     }
 }
@@ -252,7 +252,7 @@ struct ConnectionLauncher {
 
     private static func openURL(_ urlString: String) throws {
         guard let url = URL(string: urlString) else {
-            throw LaunchError.scriptFailed("Invalid URL: \(urlString)")
+            throw LaunchError.scriptFailed(String(localized: "Invalid URL: \(urlString)"))
         }
         NSWorkspace.shared.open(url)
     }

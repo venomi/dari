@@ -209,8 +209,8 @@ struct ConnectionDetailView: View {
             InfoRow(label: "Resolution", value: node.resolution.rawValue)
             InfoRow(label: "Colors", value: node.colors.rawValue)
             InfoRow(label: "Auth Level", value: node.rdpAuthenticationLevel)
-            InfoRow(label: "Console Session", value: node.connectToConsole ? "Yes" : "No")
-            InfoRow(label: "CredSSP", value: node.useCredSsp ? "Yes" : "No")
+            InfoRow(label: "Console Session", value: node.connectToConsole ? String(localized: "Yes") : String(localized: "No"))
+            InfoRow(label: "CredSSP", value: node.useCredSsp ? String(localized: "Yes") : String(localized: "No"))
             InfoRow(label: "Remote OS", value: node.rdpRemoteOS.title)
 
             SectionSubHeader("Redirection")
@@ -235,8 +235,8 @@ struct ConnectionDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("VNC Settings")
             InfoRow(label: "Auth Mode", value: node.vncAuthMode)
-            InfoRow(label: "View Only", value: node.vncViewOnly ? "Yes" : "No")
-            InfoRow(label: "Image Quality", value: node.vncImageQuality.rawValue)
+            InfoRow(label: "View Only", value: node.vncViewOnly ? String(localized: "Yes") : String(localized: "No"))
+            InfoRow(label: "Image Quality", value: node.vncImageQuality.title)
             InfoRow(label: "Encoding", value: node.vncEncoding.title)
             InfoRow(label: "Compression", value: node.vncCompression.title)
             InfoRow(label: "Colors", value: node.vncColors.title)
@@ -293,7 +293,7 @@ struct FolderDetailView: View {
                 .foregroundColor(.yellow)
             Text(folder.name)
                 .font(.title2.bold())
-            Text("\(connectionCount) connection\(connectionCount == 1 ? "" : "s")")
+            Text("Connections: \(connectionCount)")
                 .foregroundColor(.secondary)
             Button {
                 state.renamingNode = folder
@@ -344,7 +344,7 @@ struct EmptyDetailView: View {
                 Text("Select a connection")
                     .font(.title3.bold())
                     .foregroundColor(.secondary)
-                Text("\(state.totalConnections) connections")
+                Text("Connections: \(state.totalConnections)")
                     .foregroundColor(.secondary)
                     .font(.callout)
             }
@@ -357,11 +357,11 @@ struct EmptyDetailView: View {
 // MARK: - Reusable components
 
 struct SectionHeader: View {
-    let title: String
-    init(_ title: String) { self.title = title }
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
-        Text(title.uppercased())
+        Text(title).textCase(.uppercase)
             .font(.caption.bold())
             .foregroundColor(.secondary)
             .padding(.horizontal)
@@ -371,8 +371,8 @@ struct SectionHeader: View {
 }
 
 struct SectionSubHeader: View {
-    let title: String
-    init(_ title: String) { self.title = title }
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
 
     var body: some View {
         Text(title)
@@ -385,7 +385,7 @@ struct SectionSubHeader: View {
 }
 
 struct InfoRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
 
     var body: some View {
@@ -429,7 +429,7 @@ struct ProtocolBadge: View {
 }
 
 struct RedirectBadge: View {
-    let label: String
+    let label: LocalizedStringKey
     let enabled: Bool
 
     var body: some View {

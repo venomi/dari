@@ -159,7 +159,7 @@ struct ConnectionEditView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(request.isNew ? "New Connection" : request.node.name)
+            Text(request.isNew ? String(localized: "New Connection") : request.node.name)
                 .font(.headline)
                 .lineLimit(1)
                 .padding(.horizontal, 20)
@@ -330,7 +330,7 @@ struct ConnectionEditView: View {
                 Text("Windows Auth").tag("AuthWin")
             }
             Picker("Image Quality", selection: $draft.vncImageQuality) {
-                ForEach(VNCImageQuality.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(VNCImageQuality.allCases) { Text($0.title).tag($0) }
             }
             .help("JPEG quality of the Tight encoding. Lower is faster on slow connections.")
             Picker("Encoding", selection: $draft.vncEncoding) {
@@ -372,7 +372,7 @@ struct ConnectionEditView: View {
             let node = request.node
             node.name = node.name.trimmingCharacters(in: .whitespacesAndNewlines)
             if node.name.isEmpty {
-                node.name = node.hostname.isEmpty ? "New Connection" : node.hostname
+                node.name = node.hostname.isEmpty ? String(localized: "New Connection") : node.hostname
             }
             state.commitEdit(request)
             dismiss()

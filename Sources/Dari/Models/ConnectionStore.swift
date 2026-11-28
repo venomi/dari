@@ -8,9 +8,9 @@ enum ConnectionStoreError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keyUnavailable(let detail):
-            return "The encryption key for the saved connections could not be read from the Keychain (\(detail))."
+            return String(localized: "The encryption key for the saved connections could not be read from the Keychain (\(detail)).")
         case .unreadable(let detail):
-            return "The saved connections file could not be read (\(detail))."
+            return String(localized: "The saved connections file could not be read (\(detail)).")
         }
     }
 }
@@ -68,11 +68,11 @@ enum ConnectionStore {
             throw ConnectionStoreError.keyUnavailable(describe(status))
         case .missing:
             guard createIfMissing else {
-                throw ConnectionStoreError.keyUnavailable("no key in the Keychain")
+                throw ConnectionStoreError.keyUnavailable(String(localized: "no key in the Keychain"))
             }
             var bytes = [UInt8](repeating: 0, count: 32)
             guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-                throw ConnectionStoreError.keyUnavailable("could not generate a key")
+                throw ConnectionStoreError.keyUnavailable(String(localized: "could not generate a key"))
             }
             let key = Data(bytes).base64EncodedString()
             let status = KeychainManager.addStoreKey(key)

@@ -28,7 +28,7 @@ struct RemoteFilesPanel: View {
             Button { files.goUp() } label: { Image(systemName: "arrow.up") }
                 .help("Enclosing Folder")
                 .disabled(files.path.isEmpty || files.path == "/")
-            Text(files.path.isEmpty ? "Remote Files" : files.path)
+            Text(files.path.isEmpty ? String(localized: "Remote Files") : files.path)
                 .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.head)
@@ -82,7 +82,7 @@ struct RemoteFilesPanel: View {
             VStack(spacing: 0) {
                 RemoteFileTable(files: files)
                 if let message = files.listError {
-                    footnote(message, systemImage: "exclamationmark.triangle")
+                    footnote("\(message)", systemImage: "exclamationmark.triangle")
                 } else if let host = files.terminalElsewhere {
                     footnote("The terminal is on \(host). Files dropped on it go to the folder shown here.",
                              systemImage: "arrow.triangle.branch")
@@ -111,7 +111,7 @@ struct RemoteFilesPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func footnote(_ text: String, systemImage: String) -> some View {
+    private func footnote(_ text: LocalizedStringKey, systemImage: String) -> some View {
         Label(text, systemImage: systemImage)
             .font(.caption)
             .foregroundColor(.secondary)
@@ -199,7 +199,7 @@ private struct TransferRow: View {
                 Image(systemName: transfer.isActive ? "xmark.circle.fill" : "xmark")
             }
             .buttonStyle(.borderless)
-            .help(transfer.isActive ? "Cancel" : "Remove")
+            .help(transfer.isActive ? String(localized: "Cancel") : String(localized: "Remove"))
         }
     }
 
@@ -212,14 +212,14 @@ private struct TransferRow: View {
     }
 
     private var detail: String {
-        let target = "to " + transfer.destination
+        let target = String(localized: "to \(transfer.destination)")
         switch transfer.state {
-        case .queued: return "Waiting · \(target)"
+        case .queued: return String(localized: "Waiting · \(target)")
         case .running:
             let f = ByteCountFormatter()
-            return "\(f.string(fromByteCount: transfer.done)) of \(f.string(fromByteCount: transfer.total)) · \(target)"
-        case .finished: return "Done · \(target)"
-        case .cancelled: return "Cancelled"
+            return String(localized: "\(f.string(fromByteCount: transfer.done)) of \(f.string(fromByteCount: transfer.total)) · \(target)")
+        case .finished: return String(localized: "Done · \(target)")
+        case .cancelled: return String(localized: "Cancelled")
         case .failed(let message): return message
         }
     }
@@ -244,14 +244,14 @@ struct RemoteFileTable: NSViewRepresentable {
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
 
         let name = NSTableColumn(identifier: .init("name"))
-        name.title = "Name"
+        name.title = String(localized: "Name")
         name.minWidth = 100
         let size = NSTableColumn(identifier: .init("size"))
-        size.title = "Size"
+        size.title = String(localized: "Size")
         size.width = 64
         size.minWidth = 50
         let date = NSTableColumn(identifier: .init("date"))
-        date.title = "Modified"
+        date.title = String(localized: "Modified")
         date.width = 110
         date.minWidth = 60
         [name, size, date].forEach(table.addTableColumn)
@@ -402,8 +402,8 @@ struct RemoteFileTable: NSViewRepresentable {
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.canCreateDirectories = true
-            panel.prompt = "Download Here"
-            panel.message = entries.count == 1 ? "Download “\(entries[0].name)” to:" : "Download \(entries.count) items to:"
+            panel.prompt = String(localized: "Download Here")
+            panel.message = entries.count == 1 ? String(localized: "Download “\(entries[0].name)” to:") : String(localized: "Download the selected items (\(entries.count)) to:")
             let handle: (NSApplication.ModalResponse) -> Void = { [files] response in
                 guard response == .OK, let url = panel.url else { return }
                 files.download(entries, into: url)
@@ -430,7 +430,7 @@ struct RemoteFileTable: NSViewRepresentable {
                                  completionHandler: @escaping (Error?) -> Void) {
             // Called on promiseQueue, after the drop; waits for the download.
             guard let entry = provider.userInfo as? RemoteEntry else {
-                completionHandler(SFTPError(message: "Nothing to download."))
+                completionHandler(SFTPError(message: String(localized: "Nothing to download.")))
                 return
             }
             let done = DispatchSemaphore(value: 0)
@@ -494,19 +494,19 @@ final class RemoteTableView: NSTableView {
         let entries = selectedRowIndexes.compactMap(coordinator.entry(at:))
         let menu = NSMenu()
         if entries.count == 1, entries[0].isDirectory {
-            menu.addItem(ClosureMenuItem("Open") { coordinator.files.open(entries[0]) })
+            menu.addItem(ClosureMenuItem(String(localized: "Open")) { coordinator.files.open(entries[0]) })
             menu.addItem(.separator())
         }
         if !entries.isEmpty {
-            menu.addItem(ClosureMenuItem("Download to Downloads") { coordinator.downloadToDownloads(entries) })
-            menu.addItem(ClosureMenuItem("Download To…") { coordinator.downloadChoosingFolder(entries) })
+            menu.addItem(ClosureMenuItem(String(localized: "Download to Downloads")) { coordinator.downloadToDownloads(entries) })
+            menu.addItem(ClosureMenuItem(String(localized: "Download To…")) { coordinator.downloadChoosingFolder(entries) })
             menu.addItem(.separator())
-            menu.addItem(ClosureMenuItem("Copy Path") {
+            menu.addItem(ClosureMenuItem(String(localized: "Copy Path")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(entries.map(\.path).joined(separator: "\n"), forType: .string)
             })
         }
-        menu.addItem(ClosureMenuItem("Refresh") { coordinator.files.refresh() })
+        menu.addItem(ClosureMenuItem(String(localized: "Refresh")) { coordinator.files.refresh() })
         return menu
     }
 }

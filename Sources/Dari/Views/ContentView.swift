@@ -144,7 +144,7 @@ struct ContentView: View {
 
         if !state.rootNodes.isEmpty {
             ToolbarItem(placement: .automatic) {
-                Text("\(state.totalConnections) connections")
+                Text("Connections: \(state.totalConnections)")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

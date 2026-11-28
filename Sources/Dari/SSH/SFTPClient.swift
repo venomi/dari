@@ -5,7 +5,7 @@ struct SFTPError: LocalizedError {
     var code: UInt32? = nil
     var errorDescription: String? { message }
 
-    static let cancelled = SFTPError(message: "Cancelled.")
+    static let cancelled = SFTPError(message: String(localized: "Cancelled."))
     var isCancellation: Bool { message == Self.cancelled.message && code == nil }
 }
 
@@ -79,7 +79,7 @@ final class SFTPClient {
             try send(.initialize, w.data)
             let (type, _) = try readPacket()
             guard type == Packet.version.rawValue else {
-                throw SFTPError(message: "The server did not start SFTP.")
+                throw SFTPError(message: String(localized: "The server did not start SFTP."))
             }
         } catch {
             throw failure(error)
@@ -109,7 +109,7 @@ final class SFTPClient {
     func realpath(_ path: String) throws -> String {
         let (type, r) = try request(.realpath) { $0.string(path) }
         let names = try parseNames(type, r)
-        guard let first = names.first else { throw SFTPError(message: "No path was returned.") }
+        guard let first = names.first else { throw SFTPError(message: String(localized: "No path was returned.")) }
         return first.name
     }
 
@@ -161,7 +161,7 @@ final class SFTPClient {
         let size = (try? fstat(handle))?.size
 
         guard FileManager.default.createFile(atPath: local.path, contents: nil) else {
-            throw SFTPError(message: "Could not create \(local.path).")
+            throw SFTPError(message: String(localized: "Could not create \(local.path)."))
         }
         let file = try FileHandle(forWritingTo: local)
         defer { try? file.close() }
@@ -301,15 +301,15 @@ final class SFTPClient {
         let text = (try? r.bytes()).map { String(decoding: $0, as: UTF8.self) } ?? ""
         let message: String
         switch Status(rawValue: code) {
-        case .noSuchFile: message = "No such file or folder."
-        case .permissionDenied: message = "Permission denied."
-        default: message = text.isEmpty ? "The server reported error \(code)." : text
+        case .noSuchFile: message = String(localized: "No such file or folder.")
+        case .permissionDenied: message = String(localized: "Permission denied.")
+        default: message = text.isEmpty ? String(localized: "The server reported error \(code).") : text
         }
         return SFTPError(message: message, code: code)
     }
 
     private func unexpected() -> SFTPError {
-        SFTPError(message: "The server sent an unexpected reply.")
+        SFTPError(message: String(localized: "The server sent an unexpected reply."))
     }
 
     // MARK: - Wire
@@ -347,7 +347,7 @@ final class SFTPClient {
                 let n = Darwin.write(stdinFD, raw.baseAddress! + sent, raw.count - sent)
                 if n < 0 {
                     if errno == EINTR { continue }
-                    throw SFTPError(message: "The SFTP connection closed.")
+                    throw SFTPError(message: String(localized: "The SFTP connection closed."))
                 }
                 sent += n
             }
@@ -364,7 +364,7 @@ final class SFTPClient {
         let header = try readExactly(4)
         let length = header.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(as: UInt32.self)) }
         guard length >= 1, length < 16 * 1024 * 1024 else {
-            throw SFTPError(message: "The server sent a malformed packet.")
+            throw SFTPError(message: String(localized: "The server sent a malformed packet."))
         }
         let body = try readExactly(Int(length))
         return (body[body.startIndex], body.dropFirst())
@@ -377,7 +377,7 @@ final class SFTPClient {
             while got < count {
                 let n = Darwin.read(stdoutFD, raw.baseAddress! + got, count - got)
                 if n < 0 && errno == EINTR { continue }
-                if n <= 0 { throw SFTPError(message: "The SFTP connection closed.") }
+                if n <= 0 { throw SFTPError(message: String(localized: "The SFTP connection closed.")) }
                 got += n
             }
         }
@@ -408,7 +408,7 @@ private struct Reader {
 
     private mutating func take(_ n: Int) throws -> Data {
         guard n >= 0, offset + n <= data.endIndex else {
-            throw SFTPError(message: "The server sent a truncated reply.")
+            throw SFTPError(message: String(localized: "The server sent a truncated reply."))
         }
         defer { offset += n }
         return data[offset..<offset + n]

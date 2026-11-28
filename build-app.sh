@@ -30,8 +30,14 @@ cp "${BINARY_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 echo "▶ Bundling FreeRDP libraries..."
 python3 scripts/bundle-dylibs.py "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 
-# ── License notices ─────────────────────────────────────────────────────────
-echo "▶ Copying license notices..."
+# ── Localizations and notices ───────────────────────────────────────────────
+echo "▶ Copying localizations and license notices..."
+LOCALIZATIONS_XML=""
+for lproj in Localization/*.lproj; do
+    cp -R "${lproj}" "${APP_BUNDLE}/Contents/Resources/"
+    lang="$(basename "${lproj}" .lproj)"
+    LOCALIZATIONS_XML+="        <string>${lang}</string>"$'\n'
+done
 cp NOTICE.md "${APP_BUNDLE}/Contents/Resources/NOTICE.md"
 cp LICENSE "${APP_BUNDLE}/Contents/Resources/LICENSE"
 python3 scripts/collect-licenses.py "${APP_BUNDLE}" > "${APP_BUNDLE}/Contents/Resources/ThirdPartyLicenses.txt"
@@ -50,6 +56,12 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <string>${APP_NAME}</string>
     <key>CFBundleDisplayName</key>
     <string>${APP_NAME}</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+${LOCALIZATIONS_XML}
+    </array>
     <key>CFBundleVersion</key>
     <string>${BUILD}</string>
     <key>CFBundleShortVersionString</key>

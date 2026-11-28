@@ -37,6 +37,19 @@ VERSION=1.1.0 ./build-app.sh  # the same, with a version number (see Versions an
 
 Dari's first launch copies what the earlier name saved: settings (`com.mremoteng.mac`), the connection list (`~/Library/Application Support/mRemoteNG/`) and, when it is first read, the Keychain key. macOS may ask once whether Dari may use the key stored by the old app; choose Always Allow. The old copies are left in place and can be deleted once Dari shows your connections.
 
+## Languages
+
+Settings (⌘,) ▸ General ▸ Language: System Default, English, 한국어, 日本語, 简体中文, 繁體中文, Deutsch, Français, Español, Português (Brasil), Русский. macOS sets an app's language at launch, so Dari offers to restart.
+
+The translations are in `Localization/<language>.lproj/Localizable.strings`, keyed by the English text. After changing UI text:
+
+```sh
+scripts/localization.py keys     # list every key in the code (Localization/keys.json), from the Swift compiler
+scripts/localization.py check    # per language: missing keys, unused keys, placeholder mismatches
+```
+
+Add the missing keys to each language, or put `{ "English": "translation" }` in a JSON file and run `scripts/localization.py write <language> <file.json>` to regenerate that language's file. Text that is not a SwiftUI literal needs `String(localized:)` to be found.
+
 ## Versions and releases
 
 - `build-app.sh` writes the version shown to users (`CFBundleShortVersionString`, from `VERSION`, default 1.0.0) and a build number (`CFBundleVersion`, from `BUILD`, default the git commit count). Dari ▸ About Dari shows both.
@@ -64,9 +77,10 @@ The libraries bundled with the app keep their own licenses, all compatible with 
 - `Sources/Dari/SSH/`: SSH tab (OpenSSH in a SwiftTerm terminal), its shared control connection, an SFTP v3 client and the remote file panel
 - `Sources/Dari/Parsing`, `Crypto/`: mRemoteNG file format and encryption
 - `Sources/Dari/Models/ConnectionStore.swift`: the encrypted connection list
-- `Sources/Dari/App/`: About window
+- `Sources/Dari/App/`: About window and the language setting
+- `Localization/`: translations, one `.lproj` folder per language
 - `scripts/bundle-dylibs.py`: copies the FreeRDP and LibVNCClient dependency closure into the app bundle
-- `scripts/collect-licenses.py`: license notices
+- `scripts/collect-licenses.py`, `scripts/localization.py`: license notices and translation checks
 
 ## RDP features
 

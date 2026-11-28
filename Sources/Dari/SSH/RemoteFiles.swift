@@ -315,14 +315,14 @@ final class RemoteFiles: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         if existing.count == 1 {
-            alert.messageText = "“\(existing[0].lastPathComponent)” already exists in \(folder)."
+            alert.messageText = String(localized: "“\(existing[0].lastPathComponent)” already exists in \(folder).")
         } else {
-            alert.messageText = "\(existing.count) items already exist in \(folder)."
+            alert.messageText = String(localized: "Items already exist in \(folder): \(existing.count).")
         }
-        alert.informativeText = "Replacing overwrites them on the server. A folder is merged: files with the same names are overwritten."
-        alert.addButton(withTitle: "Replace")
-        alert.addButton(withTitle: "Skip Existing")
-        alert.addButton(withTitle: "Cancel")
+        alert.informativeText = String(localized: "Replacing overwrites them on the server. A folder is merged: files with the same names are overwritten.")
+        alert.addButton(withTitle: String(localized: "Replace"))
+        alert.addButton(withTitle: String(localized: "Skip Existing"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
         let handle: (NSApplication.ModalResponse) -> Void = { response in
             switch response {
             case .alertFirstButtonReturn: proceed(true)
@@ -402,7 +402,7 @@ final class RemoteFiles: ObservableObject {
     /// Downloads one entry (a folder with its contents) to exactly `target`.
     func download(_ entry: RemoteEntry, to target: URL, completion: ((Error?) -> Void)?) {
         guard let control else {
-            completion?(SFTPError(message: "Not connected."))
+            completion?(SFTPError(message: String(localized: "Not connected.")))
             return
         }
         let transfer = FileTransfer(name: entry.name, direction: .download,

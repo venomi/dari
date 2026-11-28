@@ -79,8 +79,7 @@ final class AppState: ObservableObject {
             rootNodes = try ConnectionStore.load()
         } catch {
             canPersist = false
-            report("\(error.localizedDescription)\n\nThe file was left untouched at \(ConnectionStore.fileURL.path). "
-                 + "Changes made in this session will not be saved.")
+            report(error.localizedDescription + "\n\n" + String(localized: "The file was left untouched at \(ConnectionStore.fileURL.path). Changes made in this session will not be saved."))
         }
     }
 
@@ -91,7 +90,7 @@ final class AppState: ObservableObject {
         do {
             try ConnectionStore.save(rootNodes)
         } catch {
-            report("Could not save connections: \(error.localizedDescription)")
+            report(String(localized: "Could not save connections: \(error.localizedDescription)"))
         }
     }
 
@@ -128,7 +127,7 @@ final class AppState: ObservableObject {
             } catch MRNGParserError.wrongPassword {
                 outcome = .needsPassword
             } catch {
-                outcome = .failed("Could not import \(url.lastPathComponent): \(error.localizedDescription)")
+                outcome = .failed(String(localized: "Could not import \(url.lastPathComponent): \(error.localizedDescription)"))
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -154,13 +153,13 @@ final class AppState: ObservableObject {
             exportRequest = ExportRequest(
                 nodes: [node],
                 suggestedName: "\(name).xml",
-                summary: node.isFolder ? "The folder “\(node.name)”" : "The connection “\(node.name)”")
+                summary: node.isFolder ? String(localized: "The folder “\(node.name)”") : String(localized: "The connection “\(node.name)”"))
         } else if !rootNodes.isEmpty {
             let count = totalConnections
             exportRequest = ExportRequest(
                 nodes: rootNodes,
                 suggestedName: "confCons.xml",
-                summary: "All \(count) connection\(count == 1 ? "" : "s")")
+                summary: String(localized: "All connections (\(count))"))
         }
     }
 
@@ -207,7 +206,7 @@ final class AppState: ObservableObject {
     }
 
     func beginNewFolder(in parent: ConnectionNode? = nil) {
-        let node = ConnectionNode(name: "New Folder", isFolder: true)
+        let node = ConnectionNode(name: String(localized: "New Folder"), isFolder: true)
         insert(node, into: parent.flatMap(liveNode))
         selectedNodeID = node.id
         persist()
@@ -270,16 +269,16 @@ final class AppState: ObservableObject {
         alert.alertStyle = .warning
         if node.isFolder {
             let count = Self.countConnections(in: node.children)
-            alert.messageText = "Delete the folder “\(node.name)”?"
+            alert.messageText = String(localized: "Delete the folder “\(node.name)”?")
             alert.informativeText = count == 0
-                ? "This cannot be undone."
-                : "The folder and the \(count) connection\(count == 1 ? "" : "s") in it will be deleted. This cannot be undone."
+                ? String(localized: "This cannot be undone.")
+                : String(localized: "The folder and everything in it will be deleted (connections: \(count)). This cannot be undone.")
         } else {
-            alert.messageText = "Delete the connection “\(node.name)”?"
-            alert.informativeText = "This cannot be undone."
+            alert.messageText = String(localized: "Delete the connection “\(node.name)”?")
+            alert.informativeText = String(localized: "This cannot be undone.")
         }
-        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Delete")).hasDestructiveAction = true
+        alert.addButton(withTitle: String(localized: "Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         delete(node)
     }
