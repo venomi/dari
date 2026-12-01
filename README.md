@@ -138,7 +138,7 @@ The libraries bundled with the app keep their own licenses, all compatible with 
 
 ### Remote files (upload and download)
 
-- A file panel beside the terminal (Session ▸ Show Remote Files, ⇧⌘F) lists the server's files over SFTP. It uses the tab's own connection: ssh runs as an OpenSSH control master (`ControlMaster`, a per-tab socket in `/tmp/mremoteng-<uid>/`, `ControlPersist`), so there is no second sign-in. The tab ends the master when it closes
+- A file panel beside the terminal (Session ▸ Show Remote Files, ⇧⌘F) lists the server's files over SFTP. It takes 15% of the tab's width; drag the divider to change that, and the new share is kept for every SSH tab and the next launch. It uses the tab's own connection: ssh runs as an OpenSSH control master (`ControlMaster`, a per-tab socket in `/tmp/mremoteng-<uid>/`, `ControlPersist`), so there is no second sign-in. The tab ends the master when it closes
 - Upload: drop files or folders from the Finder on the terminal (into the shell's current folder) or on the panel (into the folder shown, or onto a folder row). Items that already exist are replaced, skipped or the upload cancelled, as you choose
 - Download: drag files or folders from the panel to the Finder or the desktop, double-click a file (to Downloads), or use the context menu (Download to Downloads, Download To…). A name that is taken gets a number
 - Transfers run one at a time, with progress and Cancel at the bottom of the panel
