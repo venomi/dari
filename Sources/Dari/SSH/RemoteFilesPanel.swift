@@ -227,6 +227,69 @@ private struct TransferRow: View {
 
 // MARK: - File table
 
+/// How the file list is ordered. Folders stay above files either way, as in the
+/// Finder's "Keep folders on top"; ties fall back to the name, A to Z.
+struct RemoteSortOrder: Equatable {
+    enum Key: String { case name, size, date }
+
+    var key: Key
+    var ascending: Bool
+
+    static let storageKey = "remoteFilesSortOrder"
+    static let `default` = RemoteSortOrder(key: .name, ascending: true)
+
+    /// The order last chosen in any SSH tab.
+    static var saved: RemoteSortOrder {
+        let parts = (UserDefaults.standard.string(forKey: storageKey) ?? "").split(separator: ":")
+        guard parts.count == 2, let key = Key(rawValue: String(parts[0])) else { return .default }
+        return RemoteSortOrder(key: key, ascending: parts[1] != "desc")
+    }
+
+    func save() {
+        UserDefaults.standard.set("\(key.rawValue):\(ascending ? "asc" : "desc")", forKey: Self.storageKey)
+    }
+
+    init(key: Key, ascending: Bool) {
+        self.key = key
+        self.ascending = ascending
+    }
+
+    init?(descriptor: NSSortDescriptor) {
+        guard let raw = descriptor.key, let key = Key(rawValue: raw) else { return nil }
+        self.init(key: key, ascending: descriptor.ascending)
+    }
+
+    var descriptor: NSSortDescriptor { NSSortDescriptor(key: key.rawValue, ascending: ascending) }
+
+    func sorted(_ entries: [RemoteEntry]) -> [RemoteEntry] {
+        entries.sorted { a, b in
+            if a.isDirectory != b.isDirectory { return a.isDirectory }
+            let byName = a.name.localizedStandardCompare(b.name)
+            let order: ComparisonResult
+            switch key {
+            case .name:
+                order = byName
+            case .size:
+                order = Self.compare(a.size, b.size)
+            case .date:
+                order = Self.compare(a.modified, b.modified)
+            }
+            if order == .orderedSame { return byName == .orderedAscending }
+            return ascending ? order == .orderedAscending : order == .orderedDescending
+        }
+    }
+
+    /// Missing values (a folder's size, an unknown date) count as the smallest.
+    private static func compare<T: Comparable>(_ a: T?, _ b: T?) -> ComparisonResult {
+        switch (a, b) {
+        case let (x?, y?): return x < y ? .orderedAscending : (x > y ? .orderedDescending : .orderedSame)
+        case (nil, nil): return .orderedSame
+        case (nil, _): return .orderedAscending
+        case (_, nil): return .orderedDescending
+        }
+    }
+}
+
 /// AppKit's table, for file promises: Finder asks for a dragged file only once it
 /// is dropped, and says where to put it.
 struct RemoteFileTable: NSViewRepresentable {
@@ -255,6 +318,10 @@ struct RemoteFileTable: NSViewRepresentable {
         date.width = 110
         date.minWidth = 60
         [name, size, date].forEach(table.addTableColumn)
+        // Clicking a header sorts by it; clicking again reverses the order.
+        for column in [name, size, date] {
+            column.sortDescriptorPrototype = NSSortDescriptor(key: column.identifier.rawValue, ascending: true)
+        }
 
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
@@ -264,6 +331,7 @@ struct RemoteFileTable: NSViewRepresentable {
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.draggingDestinationFeedbackStyle = .regular
         context.coordinator.table = table
+        table.sortDescriptors = [context.coordinator.sortOrder.descriptor]
 
         let scroll = ColumnFittingScrollView()
         scroll.documentView = table
@@ -280,8 +348,12 @@ struct RemoteFileTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSFilePromiseProviderDelegate {
         let files: RemoteFiles
         weak var table: NSTableView?
+        /// The rows as shown: the folder's entries in the chosen order.
         private(set) var entries: [RemoteEntry] = []
+        /// The entries as the model lists them.
+        private var listed: [RemoteEntry] = []
         private var path = ""
+        private(set) var sortOrder = RemoteSortOrder.saved
         private let promiseQueue: OperationQueue = {
             let q = OperationQueue()
             q.qualityOfService = .userInitiated
@@ -297,12 +369,31 @@ struct RemoteFileTable: NSViewRepresentable {
         init(files: RemoteFiles) { self.files = files }
 
         func update(entries: [RemoteEntry], path: String) {
-            guard entries != self.entries || path != self.path else { return }
+            guard entries != listed || path != self.path else { return }
             let folderChanged = path != self.path
-            self.entries = entries
+            listed = entries
             self.path = path
-            table?.reloadData()
+            showSorted(keepSelection: !folderChanged)
             if folderChanged { table?.scrollRowToVisible(0) }
+        }
+
+        /// Re-sorts the rows, keeping the selected entries selected.
+        private func showSorted(keepSelection: Bool) {
+            let selected = keepSelection
+                ? Set(table?.selectedRowIndexes.compactMap { entry(at: $0)?.path } ?? [])
+                : []
+            entries = sortOrder.sorted(listed)
+            table?.reloadData()
+            let rows = IndexSet(entries.indices.filter { selected.contains(entries[$0].path) })
+            if !rows.isEmpty { table?.selectRowIndexes(rows, byExtendingSelection: false) }
+        }
+
+        func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+            guard let order = tableView.sortDescriptors.first.flatMap(RemoteSortOrder.init(descriptor:)),
+                  order != sortOrder else { return }
+            sortOrder = order
+            order.save()
+            showSorted(keepSelection: true)
         }
 
         func entry(at row: Int) -> RemoteEntry? {
