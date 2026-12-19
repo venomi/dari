@@ -23,6 +23,16 @@ final class RDPSessionView: RemoteDesktopView {
 
     private var wheelRemainder = CGPoint.zero
 
+    // What the remote computer has been told is held down. macOS keeps the
+    // release from this view when something else takes over mid-press: Mission
+    // Control (often bound to ⌃↑ or a mouse button), ⌘Tab, a hot key. A Ctrl the
+    // remote still holds turns the wheel into zoom, a held middle button into
+    // auto-scroll, so stale presses are released (see releaseStalePresses).
+    private var heldModifiers: [UInt16: NSEvent.ModifierFlags] = [:]   // Mac key code → flag
+    private var heldButtons: Set<UInt32> = []                            // mrdp_mouse_button
+    private var lastPoint: (UInt16, UInt16) = (0, 0)
+    private var focusObservers: [NSObjectProtocol] = []
+
     // Command acts as Ctrl for shortcuts (⌘C → Ctrl+C; Ctrl+Insert for Linux) and as
     // the Windows key when tapped alone. Right ⌘ tapped alone sends the Korean
     // Han/Eng key instead.
@@ -63,6 +73,13 @@ final class RDPSessionView: RemoteDesktopView {
 
     private func button(_ event: NSEvent, _ button: mrdp_mouse_button, down: Bool) {
         guard let (x, y) = remotePoint(event) else { return }
+        lastPoint = (x, y)
+        if down {
+            releaseStalePresses(event)
+            heldButtons.insert(button.rawValue)
+        } else {
+            heldButtons.remove(button.rawValue)
+        }
         session?.mouseButton(button, down: down, x: x, y: y)
     }
 
@@ -73,11 +90,28 @@ final class RDPSessionView: RemoteDesktopView {
     override func mouseUp(with event: NSEvent) { button(event, MRDP_MOUSE_LEFT, down: false) }
     override func rightMouseDown(with event: NSEvent) { button(event, MRDP_MOUSE_RIGHT, down: true) }
     override func rightMouseUp(with event: NSEvent) { button(event, MRDP_MOUSE_RIGHT, down: false) }
-    override func otherMouseDown(with event: NSEvent) { button(event, MRDP_MOUSE_MIDDLE, down: true) }
-    override func otherMouseUp(with event: NSEvent) { button(event, MRDP_MOUSE_MIDDLE, down: false) }
+    override func otherMouseDown(with event: NSEvent) {
+        if let b = Self.otherButton(event) { button(event, b, down: true) }
+    }
+    override func otherMouseUp(with event: NSEvent) {
+        if let b = Self.otherButton(event) { button(event, b, down: false) }
+    }
+
+    /// The wheel button, and the side buttons as Windows' back and forward. Other
+    /// buttons are left alone: they used to arrive as the middle button.
+    static func otherButton(_ event: NSEvent) -> mrdp_mouse_button? {
+        switch event.buttonNumber {
+        case 2: return MRDP_MOUSE_MIDDLE
+        case 3: return MRDP_MOUSE_BACK
+        case 4: return MRDP_MOUSE_FORWARD
+        default: return nil
+        }
+    }
 
     override func mouseMoved(with event: NSEvent) {
         guard let (x, y) = remotePoint(event) else { return }
+        lastPoint = (x, y)
+        releaseStalePresses(event)
         session?.mouseMove(x: x, y: y)
     }
     override func mouseDragged(with event: NSEvent) { mouseMoved(with: event) }
@@ -86,6 +120,8 @@ final class RDPSessionView: RemoteDesktopView {
 
     override func scrollWheel(with event: NSEvent) {
         guard let (x, y) = remotePoint(event) else { return }
+        lastPoint = (x, y)
+        releaseStalePresses(event)
         // One wheel notch is 120 units in Windows; trackpads report fine-grained points.
         let factor: CGFloat = event.hasPreciseScrollingDeltas ? 4 : 120
         wheelRemainder.y += event.scrollingDeltaY * factor
@@ -138,6 +174,7 @@ final class RDPSessionView: RemoteDesktopView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
+        releaseStaleModifiers(event.modifierFlags)
         if commandDown {
             sendCommandShortcut(event)
             return
@@ -221,7 +258,9 @@ final class RDPSessionView: RemoteDesktopView {
             }
         default:
             if let flag = MacKey.modifierFlags[code] {
-                session?.key(macKeyCode: code, down: flags.contains(flag))
+                let down = flags.contains(flag)
+                heldModifiers[code] = down ? flag : nil
+                session?.key(macKeyCode: code, down: down)
             }
         }
     }
@@ -258,7 +297,63 @@ final class RDPSessionView: RemoteDesktopView {
     }
 
     override func resignFirstResponder() -> Bool {
-        endCommand()
+        releaseEverything()
         return super.resignFirstResponder()
+    }
+
+    // MARK: - Stuck keys and buttons
+
+    /// Releases on the remote whatever the Mac no longer holds. The event's flags
+    /// are the modifier state when it happened; mouse buttons are read now.
+    private func releaseStalePresses(_ event: NSEvent) {
+        releaseStaleModifiers(event.modifierFlags)
+        guard !heldButtons.isEmpty else { return }
+        let pressed = NSEvent.pressedMouseButtons
+        for raw in heldButtons where pressed & (1 << Int(raw - 1)) == 0 {
+            heldButtons.remove(raw)
+            session?.mouseButton(mrdp_mouse_button(rawValue: raw), down: false, x: lastPoint.0, y: lastPoint.1)
+        }
+    }
+
+    private func releaseStaleModifiers(_ flags: NSEvent.ModifierFlags) {
+        for (code, flag) in heldModifiers where !flags.contains(flag) {
+            heldModifiers[code] = nil
+            session?.key(macKeyCode: code, down: false)
+        }
+        if commandDown && !flags.contains(.command) {
+            commandUsedForShortcut = true   // macOS took this ⌘ (⌘Tab): no Windows key
+            endCommand()
+        }
+    }
+
+    /// When focus leaves the session nothing stays held on the remote.
+    func releaseEverything() {
+        for code in heldModifiers.keys { session?.key(macKeyCode: code, down: false) }
+        heldModifiers.removeAll()
+        for raw in heldButtons {
+            session?.mouseButton(mrdp_mouse_button(rawValue: raw), down: false, x: lastPoint.0, y: lastPoint.1)
+        }
+        heldButtons.removeAll()
+        if commandDown {
+            commandUsedForShortcut = true
+            endCommand()
+        }
+        wheelRemainder = .zero
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusObservers.forEach(NotificationCenter.default.removeObserver)
+        focusObservers = []
+        guard let window else {
+            releaseEverything()
+            return
+        }
+        let center = NotificationCenter.default
+        let release: (Notification) -> Void = { [weak self] _ in self?.releaseEverything() }
+        focusObservers = [
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main, using: release),
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main, using: release),
+        ]
     }
 }

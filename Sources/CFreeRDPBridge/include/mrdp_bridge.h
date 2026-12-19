@@ -31,7 +31,9 @@ typedef enum {
 typedef enum {
     MRDP_MOUSE_LEFT = 1,
     MRDP_MOUSE_RIGHT = 2,
-    MRDP_MOUSE_MIDDLE = 3
+    MRDP_MOUSE_MIDDLE = 3,
+    MRDP_MOUSE_BACK = 4,      // side buttons, sent as extended (X) buttons
+    MRDP_MOUSE_FORWARD = 5
 } mrdp_mouse_button;
 
 typedef enum {

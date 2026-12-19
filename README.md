@@ -102,6 +102,8 @@ The libraries bundled with the app keep their own licenses, all compatible with 
 
 ## RDP features
 
+- Mouse side buttons (4 and 5) are Windows' Back and Forward.
+- Keys and buttons that macOS takes mid-press (Mission Control on a mouse button or ⌃↑, ⌘Tab, a hot key) are released on the remote: when the app or window loses focus, and before the next mouse or wheel event if the Mac no longer holds them. Otherwise Windows would keep Ctrl held (the wheel zooms) or the middle button held (auto-scroll).
 - Graphics pipeline (RDP 8+) with H.264/AVC444 and progressive RemoteFX on 32-bit sessions
 - Remote pointer shapes, scaled with the desktop
 - Clipboard text and images in both directions (polled every 0.5 s; also flows between sessions)

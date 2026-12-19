@@ -1283,6 +1283,14 @@ void mrdp_send_mouse_move(mrdp_session* s, uint16_t x, uint16_t y) {
 void mrdp_send_mouse_button(mrdp_session* s, mrdp_mouse_button button, int down, uint16_t x,
                             uint16_t y) {
     if (!s->connected) return;
+    if (button == MRDP_MOUSE_BACK || button == MRDP_MOUSE_FORWARD) {
+        // Servers that do not take extended mouse events never see side buttons.
+        if (!freerdp_settings_get_bool(s->context->settings, FreeRDP_HasExtendedMouseEvent)) return;
+        UINT16 xflags = button == MRDP_MOUSE_BACK ? PTR_XFLAGS_BUTTON1 : PTR_XFLAGS_BUTTON2;
+        if (down) xflags |= PTR_XFLAGS_DOWN;
+        freerdp_input_send_extended_mouse_event(s->context->input, xflags, x, y);
+        return;
+    }
     UINT16 flags;
     switch (button) {
         case MRDP_MOUSE_RIGHT: flags = PTR_FLAGS_BUTTON2; break;
