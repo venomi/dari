@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Print the licenses of everything bundled into the app: each dylib in
-Contents/Frameworks (traced back to its Homebrew formula) and the Swift packages.
+Contents/Frameworks (traced back to its Homebrew formula), the Swift packages,
+adb (the NOTICE.txt of its platform-tools, from $ADB_NOTICE) and the scrcpy server.
 
 Usage: collect-licenses.py <path/to/App.app>  > ThirdPartyLicenses.txt
 """
@@ -90,6 +91,19 @@ def main():
         folder = os.path.join(root, ".build", "checkouts", name)
         files = license_files(folder) if os.path.isdir(folder) else []
         print(section(f"{name} (Swift package)", spdx_id, files[:1]))
+
+    for version_file in sorted(glob.glob(os.path.join(app, "Contents", "Resources", "scrcpy-server-v*"))):
+        name = os.path.basename(version_file)
+        license_file = os.path.join(root, "vendor", "scrcpy", "LICENSE")
+        files = [license_file] if os.path.isfile(license_file) else []
+        print(section(f"scrcpy server — {name}, run on Android phones (https://github.com/Genymobile/scrcpy)",
+                      "Apache-2.0", files))
+
+    if os.path.isfile(os.path.join(app, "Contents", "Helpers", "adb")):
+        notice = os.environ.get("ADB_NOTICE", "")
+        files = [notice] if notice and os.path.isfile(notice) else []
+        print(section("adb — Android SDK Platform-Tools (https://developer.android.com/tools/releases/platform-tools)",
+                      "Apache-2.0 and others", files))
 
 
 main()

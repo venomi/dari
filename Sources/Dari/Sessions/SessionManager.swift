@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Open RDP, VNC and SSH sessions shown as tabs in the detail pane. `activeTabID == nil`
+/// Open RDP, VNC, SSH and Android sessions shown as tabs in the detail pane. `activeTabID == nil`
 /// means the connection info tab is showing.
 final class SessionManager: ObservableObject {
     static let shared = SessionManager()
@@ -41,6 +41,7 @@ final class SessionManager: ObservableObject {
         switch node.protocol_ {
         case .VNC, .ARD: tab = VNCTab(node: node, manager: self)
         case .SSH1, .SSH2: tab = SSHTab(node: node, manager: self)
+        case .Android: tab = AndroidTab(node: node, manager: self)
         default: tab = RDPTab(node: node, manager: self)
         }
         try tab.start()
@@ -83,6 +84,9 @@ class SessionTab: ObservableObject, Identifiable {
     private(set) weak var manager: SessionManager?
 
     var title: String { node.name.isEmpty ? node.hostname : node.name }
+
+    /// Where the session connects to, for the connecting and disconnected notices.
+    var target: String { node.hostname.isEmpty ? title : node.hostname }
 
     /// The long-lived view that draws the session; it survives tab switches.
     var view: NSView { fatalError("SessionTab subclasses provide the view") }

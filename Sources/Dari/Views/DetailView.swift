@@ -78,6 +78,11 @@ struct ConnectionDetailView: View {
                     vncSection
                 }
 
+                if node.protocol_ == .Android {
+                    Divider().padding(.horizontal)
+                    androidSection
+                }
+
                 if node.rdGatewayUsageMethod != .Never {
                     Divider().padding(.horizontal)
                     gatewaySection
@@ -107,7 +112,7 @@ struct ConnectionDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.return)
-                .disabled(node.hostname.isEmpty && !localProtocol)
+                .disabled(!node.hasConnectionTarget && !localProtocol)
             }
         }
         .alert("Launch Error", isPresented: $showLaunchError, presenting: launchError) { _ in
@@ -246,6 +251,20 @@ struct ConnectionDetailView: View {
         }
     }
 
+    private var androidSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("Android")
+            if !node.androidDeviceID.isEmpty {
+                InfoRow(label: "Paired Phone", value: node.androidDeviceID)
+            }
+            InfoRow(label: "Resolution", value: AndroidSettings.maxSizeTitle(node.androidMaxSize))
+            InfoRow(label: "Bit Rate", value: "\(node.androidBitRate) Mbit/s")
+            InfoRow(label: "Video Codec", value: node.androidVideoCodec.title)
+            InfoRow(label: "Sound", value: node.androidAudio ? String(localized: "Yes") : String(localized: "No"))
+            InfoRow(label: "View Only", value: node.vncViewOnly ? String(localized: "Yes") : String(localized: "No"))
+        }
+    }
+
     private var gatewaySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("RD Gateway")
@@ -273,6 +292,7 @@ struct ConnectionDetailView: View {
         case .RDP: return .blue
         case .VNC, .ARD: return .purple
         case .SSH1, .SSH2: return .green
+        case .Android: return .mint
         case .HTTP: return .orange
         case .HTTPS: return .teal
         default: return .secondary
@@ -421,6 +441,7 @@ struct ProtocolBadge: View {
         case .RDP: return .blue
         case .VNC, .ARD: return .purple
         case .SSH1, .SSH2: return .green
+        case .Android: return .mint
         case .HTTP: return .orange
         case .HTTPS: return .teal
         default: return .gray

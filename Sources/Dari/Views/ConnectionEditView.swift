@@ -47,6 +47,13 @@ struct ConnectionDraft {
     var vncImageQuality: VNCImageQuality
     // SSH
     var sshOptions: String
+    // Android
+    var androidDeviceID: String
+    var androidMaxSize: Int
+    var androidBitRate: Int
+    var androidVideoCodec: AndroidVideoCodec
+    var androidAudio: Bool
+    var androidScreenOff: Bool
     // Misc
     var macAddress: String
     var userField: String
@@ -93,6 +100,12 @@ struct ConnectionDraft {
         vncColors = node.vncColors
         vncImageQuality = node.vncImageQuality
         sshOptions = node.sshOptions
+        androidDeviceID = node.androidDeviceID
+        androidMaxSize = node.androidMaxSize
+        androidBitRate = node.androidBitRate
+        androidVideoCodec = node.androidVideoCodec
+        androidAudio = node.androidAudio
+        androidScreenOff = node.androidScreenOff
         macAddress = node.macAddress
         userField = node.userField
     }
@@ -139,6 +152,12 @@ struct ConnectionDraft {
         node.vncColors = vncColors
         node.vncImageQuality = vncImageQuality
         node.sshOptions = sshOptions
+        node.androidDeviceID = androidDeviceID
+        node.androidMaxSize = androidMaxSize
+        node.androidBitRate = androidBitRate
+        node.androidVideoCodec = androidVideoCodec
+        node.androidAudio = androidAudio
+        node.androidScreenOff = androidScreenOff
         node.macAddress = macAddress
         node.userField = userField
     }
@@ -151,6 +170,7 @@ struct ConnectionEditView: View {
     let request: ConnectionEditRequest
     @State private var draft: ConnectionDraft
     @State private var showPassword = false
+    @State private var showPairing = false
 
     init(request: ConnectionEditRequest) {
         self.request = request
@@ -170,8 +190,13 @@ struct ConnectionEditView: View {
             // The form scrolls; the title and the buttons stay in view.
             Form {
                 generalSection
+                if draft.protocol_ == .Android {
+                    androidPairingSection
+                }
                 connectionSection
-                credentialsSection
+                if draft.protocol_ != .Android {
+                    credentialsSection
+                }
                 if draft.protocol_ == .RDP {
                     rdpSection
                     rdpRedirectSection
@@ -182,6 +207,9 @@ struct ConnectionEditView: View {
                 }
                 if draft.protocol_ == .SSH1 || draft.protocol_ == .SSH2 {
                     sshSection
+                }
+                if draft.protocol_ == .Android {
+                    androidSection
                 }
                 advancedSection
             }
@@ -200,6 +228,16 @@ struct ConnectionEditView: View {
             .padding(.vertical, 12)
         }
         .frame(width: 560, height: sheetHeight)
+        .sheet(isPresented: $showPairing) {
+            AndroidPairingView { result in
+                draft.hostname = result.host
+                draft.port = String(result.port)
+                draft.androidDeviceID = result.deviceID
+                if draft.name.trimmingCharacters(in: .whitespaces).isEmpty, let model = result.model {
+                    draft.name = model
+                }
+            }
+        }
     }
 
     /// A fixed height keeps the sheet on screen however many sections the protocol has.
@@ -352,6 +390,55 @@ struct ConnectionEditView: View {
         Section("SSH Settings") {
             TextField("SSH Options", text: $draft.sshOptions)
                 .help("Extra ssh command-line options, for example: -A -o ServerAliveInterval=30")
+        }
+    }
+
+    private var androidPairingSection: some View {
+        Section {
+            HStack {
+                if draft.androidDeviceID.isEmpty {
+                    Text(draft.hostname.isEmpty ? "Not paired yet" : "Connects to the address below")
+                        .foregroundColor(.secondary)
+                } else {
+                    Label("Paired", systemImage: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text(draft.androidDeviceID)
+                        .font(.caption.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+                Spacer()
+                Button(draft.androidDeviceID.isEmpty ? "Pair Phone…" : "Pair Again…") { showPairing = true }
+            }
+        } header: {
+            Text("Android Phone")
+        } footer: {
+            Text("A paired phone is found on the network by itself, even when its address or Wireless debugging port changes. Without pairing, enter an address the phone listens on (for example after adb tcpip 5555).")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private var androidSection: some View {
+        Section("Android Settings") {
+            Picker("Resolution", selection: $draft.androidMaxSize) {
+                ForEach(AndroidSettings.maxSizes, id: \.self) { Text(AndroidSettings.maxSizeTitle($0)).tag($0) }
+            }
+            .help("Lower resolutions are smoother on a slow network.")
+            Picker("Bit Rate", selection: $draft.androidBitRate) {
+                ForEach(AndroidSettings.bitRates, id: \.self) { Text("\($0) Mbit/s").tag($0) }
+            }
+            Picker("Video Codec", selection: $draft.androidVideoCodec) {
+                ForEach(AndroidVideoCodec.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("Play the Phone's Sound on This Mac", isOn: $draft.androidAudio)
+                .help("Android 11 or later.")
+            Toggle("Clipboard", isOn: $draft.redirectClipboard)
+                .help("Text copied on either side can be pasted on the other.")
+            Toggle("Turn the Phone's Screen Off While Mirroring", isOn: $draft.androidScreenOff)
+            Toggle("View Only", isOn: $draft.vncViewOnly)
         }
     }
 

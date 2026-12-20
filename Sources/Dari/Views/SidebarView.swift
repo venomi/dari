@@ -189,6 +189,7 @@ struct NodeRow: View {
         case .RDP: return .blue
         case .VNC, .ARD: return .purple
         case .SSH1, .SSH2: return .green
+        case .Android: return .mint
         case .HTTP: return .orange
         case .HTTPS: return .teal
         case .Telnet, .Rlogin, .RAW: return .gray

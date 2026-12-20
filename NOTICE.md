@@ -21,6 +21,8 @@ Dari's app bundle includes the libraries below. The full license texts are in `D
 | FreeRDP 3 (with WinPR) | RDP sessions | Apache-2.0 |
 | LibVNCClient (libvncserver) | VNC and ARD sessions | GPL-2.0-or-later |
 | SwiftTerm | SSH terminal | MIT |
+| adb (Android SDK Platform-Tools) | Android sessions: pairing and connecting to phones | Apache-2.0 and others (its `NOTICE.txt`) |
+| scrcpy server | Android sessions: runs on the phone, sends its screen and sound | Apache-2.0 |
 | CryptoSwift | Legacy AES-CBC files | zlib-style |
 | FFmpeg (libavcodec and others) | FreeRDP audio and video codecs | GPL-3.0-or-later (Homebrew build) |
 | x264, x265 | via FFmpeg | GPL-2.0-or-later |
@@ -31,3 +33,5 @@ Dari's app bundle includes the libraries below. The full license texts are in `D
 The list in the app is generated from the libraries actually bundled when `build-app.sh` runs (`scripts/collect-licenses.py`), so it stays exact when Homebrew versions change.
 
 The OpenSSH client (`/usr/bin/ssh`) that SSH tabs run is part of macOS and is not bundled.
+
+Android sessions speak the protocol of scrcpy (<https://github.com/Genymobile/scrcpy>, Apache-2.0) with the scrcpy server; Dari's client side is its own, written in Swift. Dari is not affiliated with Genymobile or the scrcpy project.
