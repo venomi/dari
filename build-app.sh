@@ -31,6 +31,22 @@ cp "${BINARY_PATH}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 echo "▶ Bundling FreeRDP libraries..."
 python3 scripts/bundle-dylibs.py "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 
+# ── Android: adb and the scrcpy server ──────────────────────────────────────
+# adb comes from Android's platform-tools (brew install --cask android-platform-tools,
+# or ADB=/path/to/adb); the scrcpy server is downloaded and checked by its script.
+echo "▶ Bundling adb and the scrcpy server..."
+ADB_SRC="${ADB:-$(command -v adb || true)}"
+if [ -z "${ADB_SRC}" ]; then
+    echo "error: adb not found. Install it: brew install --cask android-platform-tools" >&2
+    exit 1
+fi
+ADB_SRC="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${ADB_SRC}")"
+mkdir -p "${APP_BUNDLE}/Contents/Helpers"
+cp "${ADB_SRC}" "${APP_BUNDLE}/Contents/Helpers/adb"
+export ADB_NOTICE="$(dirname "${ADB_SRC}")/NOTICE.txt"
+scripts/fetch-scrcpy-server.sh
+cp vendor/scrcpy/scrcpy-server-v* "${APP_BUNDLE}/Contents/Resources/"
+
 # ── Localizations and notices ───────────────────────────────────────────────
 echo "▶ Copying localizations and license notices..."
 LOCALIZATIONS_XML=""
@@ -47,7 +63,7 @@ python3 scripts/collect-licenses.py "${APP_BUNDLE}" > "${APP_BUNDLE}/Contents/Re
 # Homebrew builds its libraries for the Mac it runs on, so the bundle can need a
 # newer macOS than the Swift code. Declare the highest requirement, so an older
 # Mac refuses to open the app instead of crashing at launch.
-for f in "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" "${APP_BUNDLE}"/Contents/Frameworks/*.dylib; do
+for f in "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}" "${APP_BUNDLE}"/Contents/Frameworks/*.dylib "${APP_BUNDLE}"/Contents/Helpers/*; do
     v=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ {print $2; exit}')
     if [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$MIN_MACOS" "$v" | sort -V | tail -1)" = "$v" ]; then
         MIN_MACOS="$v"
@@ -110,6 +126,14 @@ ${LOCALIZATIONS_XML}
     </array>
     <key>NSAppleEventsUsageDescription</key>
     <string>Dari uses Terminal to open Telnet and other connections.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Dari connects to computers and Android phones on your network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_adb-tls-pairing._tcp</string>
+        <string>_adb-tls-connect._tcp</string>
+        <string>_adb._tcp</string>
+    </array>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -196,7 +220,7 @@ DEV_ID=$(security find-identity -v -p codesigning 2>/dev/null \
 
 if [ -n "$DEV_ID" ]; then
     echo "  Developer ID found: ${DEV_ID}"
-    for lib in "${APP_BUNDLE}"/Contents/Frameworks/*.dylib; do
+    for lib in "${APP_BUNDLE}"/Contents/Frameworks/*.dylib "${APP_BUNDLE}"/Contents/Helpers/*; do
         codesign --force --sign "${DEV_ID}" --options runtime --timestamp "$lib"
     done
     codesign --force --sign "${DEV_ID}" \
@@ -211,6 +235,7 @@ else
     for lib in "${APP_BUNDLE}"/Contents/Frameworks/*.dylib; do
         codesign --force --sign - "$lib"
     done
+    codesign --force --sign - --options runtime "${APP_BUNDLE}"/Contents/Helpers/*
     # Ad-hoc signatures carry no Team ID, so hardened-runtime library validation
     # would refuse the bundled FreeRDP dylibs. Developer ID builds keep it on.
     ADHOC_ENTITLEMENTS="$(mktemp -t dari-entitlements).plist"

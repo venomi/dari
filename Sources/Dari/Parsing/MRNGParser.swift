@@ -147,6 +147,10 @@ final class MRNGParser: NSObject {
         // Protocol
         let protoStr = element.attribute(forName: "Protocol")?.stringValue ?? "RDP"
         node.protocol_ = MRNGProtocol(rawValue: protoStr) ?? .RDP
+        // This app's own protocols are saved under one mRemoteNG knows.
+        if let own = element.attribute(forName: "DariProtocol")?.stringValue, own == MRNGProtocol.Android.rawValue {
+            node.protocol_ = .Android
+        }
         if node.port == 0 { node.port = node.protocol_.defaultPort }
 
         // Decrypt password
@@ -204,6 +208,14 @@ final class MRNGParser: NSObject {
             node.vncColors = .Col16Bit
         }
         node.vncImageQuality = VNCImageQuality(rawValue: element.attribute(forName: "VNCImageQuality")?.stringValue ?? "") ?? .High
+
+        // Android (this app's own attributes)
+        node.androidDeviceID = element.attribute(forName: "AndroidDeviceID")?.stringValue ?? ""
+        node.androidMaxSize = max(0, intAttr(element, "AndroidMaxSize") ?? 0)
+        node.androidBitRate = min(64, max(1, intAttr(element, "AndroidBitRate") ?? 8))
+        node.androidVideoCodec = AndroidVideoCodec(rawValue: element.attribute(forName: "AndroidVideoCodec")?.stringValue ?? "") ?? .h264
+        node.androidAudio = boolAttr(element, "AndroidAudio") ?? true
+        node.androidScreenOff = boolAttr(element, "AndroidScreenOff") ?? false
 
         // SSH
         node.puttySession = element.attribute(forName: "PuttySession")?.stringValue ?? "Default Settings"

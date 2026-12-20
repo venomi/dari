@@ -1,9 +1,14 @@
 import Foundation
 
 enum MRNGProtocol: String, CaseIterable, Identifiable {
-    case RDP, VNC, SSH1, SSH2, Telnet, Rlogin, RAW, HTTP, HTTPS, PowerShell, ARD, Terminal, WSL, AnyDesk, IntApp
+    case RDP, VNC, SSH1, SSH2, Android, Telnet, Rlogin, RAW, HTTP, HTTPS, PowerShell, ARD, Terminal, WSL, AnyDesk, IntApp
 
     var id: String { rawValue }
+
+    /// The `Protocol` attribute written to files. mRemoteNG has no Android
+    /// protocol and would refuse the file, so Android connections are saved as RAW
+    /// with a `DariProtocol` attribute that this app reads back.
+    var fileValue: String { self == .Android ? MRNGProtocol.RAW.rawValue : rawValue }
 
     var defaultPort: Int {
         switch self {
@@ -12,6 +17,7 @@ enum MRNGProtocol: String, CaseIterable, Identifiable {
         case .SSH1, .SSH2: return 22
         case .Telnet, .RAW: return 23
         case .Rlogin: return 513
+        case .Android: return 5555
         case .HTTP: return 80
         case .HTTPS: return 443
         default: return 0
@@ -27,6 +33,7 @@ enum MRNGProtocol: String, CaseIterable, Identifiable {
         case .HTTP: return "globe"
         case .HTTPS: return "lock.shield"
         case .PowerShell: return "terminal.fill"
+        case .Android: return "smartphone"
         default: return "network"
         }
     }
@@ -53,6 +60,31 @@ enum RDPRemoteOS: String, CaseIterable, Identifiable {
         case .Windows: return "Windows"
         case .Linux: return "Linux (GNOME)"
         }
+    }
+}
+
+/// Video codec of an Android session. Not part of mRemoteNG's file format.
+enum AndroidVideoCodec: String, CaseIterable, Identifiable {
+    case h264, h265
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .h264: return "H.264"
+        case .h265: return String(localized: "H.265 (sharper, needs a newer phone)")
+        }
+    }
+}
+
+/// Choices offered for an Android session's picture.
+enum AndroidSettings {
+    /// Longest side in pixels; 0 is the phone's own resolution.
+    static let maxSizes = [0, 2560, 1920, 1600, 1280, 1024, 800]
+    /// Mbit/s.
+    static let bitRates = [2, 4, 8, 16, 24, 32]
+
+    static func maxSizeTitle(_ size: Int) -> String {
+        size == 0 ? String(localized: "Phone's Resolution") : String(localized: "Up to \(size) px")
     }
 }
 
@@ -211,6 +243,20 @@ final class ConnectionNode: ObservableObject, Identifiable {
     var puttySession: String
     var sshOptions: String
 
+    // Android (this app's own attributes). View Only and Clipboard use the VNC
+    // and RDP settings of the same name.
+    /// The guid a paired phone advertises over mDNS ("adb-<serial>-<random>"),
+    /// which finds it after its address or port changed.
+    var androidDeviceID: String
+    /// Longest side of the picture in pixels; 0 keeps the phone's resolution.
+    var androidMaxSize: Int
+    /// Video bit rate in Mbit/s.
+    var androidBitRate: Int
+    var androidVideoCodec: AndroidVideoCodec
+    var androidAudio: Bool
+    /// Turns the phone's own screen off while it is mirrored.
+    var androidScreenOff: Bool
+
     // Misc
     var macAddress: String
     var userField: String
@@ -283,11 +329,25 @@ final class ConnectionNode: ObservableObject, Identifiable {
         self.puttySession = "Default Settings"
         self.sshOptions = ""
 
+        self.androidDeviceID = ""
+        self.androidMaxSize = 0
+        self.androidBitRate = 8
+        self.androidVideoCodec = .h264
+        self.androidAudio = true
+        self.androidScreenOff = false
+
         self.macAddress = ""
         self.userField = ""
         self.preExtApp = ""
         self.postExtApp = ""
         self.startProgram = ""
         self.favorite = false
+    }
+}
+
+extension ConnectionNode {
+    /// Whether there is something to connect to: a host, or a paired Android phone.
+    var hasConnectionTarget: Bool {
+        !hostname.isEmpty || (protocol_ == .Android && !androidDeviceID.isEmpty)
     }
 }

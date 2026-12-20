@@ -20,7 +20,7 @@ enum LaunchError: Error, LocalizedError {
 struct ConnectionLauncher {
 
     static func launch(_ node: ConnectionNode) throws {
-        guard !node.hostname.isEmpty || localProtocol(node.protocol_) else {
+        guard node.hasConnectionTarget || localProtocol(node.protocol_) else {
             throw LaunchError.noHostname
         }
 
@@ -31,6 +31,9 @@ struct ConnectionLauncher {
             try launchVNC(node)
         case .SSH2, .SSH1:
             try launchSSH(node)
+        case .Android:
+            // Mirrored inside the app with adb and the scrcpy server.
+            try SessionManager.shared.connect(node)
         case .Telnet:
             try launchTelnet(node)
         case .Rlogin:

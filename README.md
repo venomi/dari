@@ -5,6 +5,7 @@ Dari is a native macOS remote connection manager. It keeps its own encrypted con
 > **Not affiliated with mRemoteNG.** Dari is an independent project, not an official macOS version of mRemoteNG and not endorsed or supported by the mRemoteNG project. mRemoteNG is named only to describe file compatibility. Please report problems with Dari here, not to mRemoteNG. See [NOTICE.md](NOTICE.md).
 
 RDP, VNC and SSH sessions run inside the app, as tabs in the detail pane: RDP and VNC with embedded FreeRDP 3 and LibVNCClient engines, SSH with the system's OpenSSH client in an embedded terminal (SwiftTerm).
+Android phones are mirrored and controlled over Wi-Fi in a tab as well, with adb and the scrcpy server bundled in the app (see [Android phones](#android-phones)).
 Other protocols are handed off to macOS apps (Terminal for Telnet, the browser for HTTP/S).
 
 ## Install
@@ -31,6 +32,9 @@ The command only removes the "downloaded from the internet" mark from Dari, so r
 - LibVNCClient: `brew install libvncserver`
   - Installed somewhere other than Homebrew? Set `LIBVNC_PREFIX` to its install prefix.
 - Xcode's Metal Toolchain, to compile SwiftTerm's shaders: `xcodebuild -downloadComponent MetalToolchain`
+- adb, bundled into the app for Android sessions: `brew install --cask android-platform-tools`
+  - Elsewhere? Set `ADB` to its path.
+  - `build-app.sh` also downloads the scrcpy server (`scripts/fetch-scrcpy-server.sh`, checked against its SHA-256) into `vendor/`. For a `swift build` run, run that script once.
 
 ## Build
 
@@ -52,6 +56,17 @@ VERSION=1.1.0 ./build-app.sh  # the same, with a version number (see Versions an
 ### Upgrading from "mRemoteNG for macOS"
 
 Dari's first launch copies what the earlier name saved: settings (`com.mremoteng.mac`), the connection list (`~/Library/Application Support/mRemoteNG/`) and, when it is first read, the Keychain key. macOS may ask once whether Dari may use the key stored by the old app; choose Always Allow. The old copies are left in place and can be deleted once Dari shows your connections.
+
+## Android phones
+
+Protocol **Android** mirrors a phone's screen in a tab and controls it with the mouse and keyboard, over Wi-Fi. Nothing is installed on the phone: Dari's bundled adb pushes the scrcpy server to the phone for each session, and it ends with the session.
+
+- **Pairing** (Android 11 or later). Turn on Settings ▸ Developer options ▸ Wireless debugging on the phone (Developer options appear after tapping Build number seven times in About phone). In the connection's edit sheet, click **Pair Phone…** and scan the QR code from "Pair device with QR code", or enter the address and six-digit code from "Pair device with pairing code". The phone and the Mac must be on the same network.
+- A paired phone is found by its mDNS name, so the connection keeps working when the phone's address or Wireless debugging port changes. Wireless debugging must be on when connecting; Android turns it off on networks it has not seen before.
+- **Android 10 and earlier** have no Wireless debugging: the pairing sheet's USB tab makes a phone connected by USB listen on Wi-Fi (`adb tcpip 5555`) until it restarts. A connection can also name any address the phone listens on, or the serial of a phone on USB.
+- **Input**: click and drag to touch, right click (or Esc) for Back, middle click for Home, scroll to scroll, pinch on the trackpad to zoom. Text is composed by the Mac's input method; ASCII is typed, and other text (Korean, for example) is pasted through the phone's clipboard, which it replaces. ⌘C/⌘X/⌘V copy, cut and paste between the Mac and the phone; other ⌘ shortcuts are sent as Ctrl (⌘A, ⌘Z). The bar under the screen has Back, Home, Recent apps, volume, rotate, notifications, screen off and power.
+- **Settings**: resolution limit, bit rate, H.264 or H.265, the phone's sound on the Mac (Android 11 or later), clipboard sync, turning the phone's screen off while mirroring, view only.
+- The scrcpy server must match the protocol version the client speaks (`AndroidServer.version` and `scripts/fetch-scrcpy-server.sh`); update both together, after checking scrcpy's `doc/develop.md` for protocol changes.
 
 ## Languages
 

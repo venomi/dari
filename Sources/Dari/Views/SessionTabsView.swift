@@ -133,7 +133,7 @@ private struct SessionTabButton: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }
-        .help(tab.node.hostname)
+        .help(tab.target)
     }
 
     static func shortened(_ title: String, limit: Int = 28) -> String {
@@ -166,7 +166,7 @@ struct SessionTabContentView: View {
             case .connecting:
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Connecting to \(tab.node.hostname)…")
+                    Text("Connecting to \(tab.target)…")
                         .foregroundColor(.secondary)
                 }
             case .connected:
@@ -176,7 +176,7 @@ struct SessionTabContentView: View {
                     Image(systemName: "bolt.horizontal.circle")
                         .font(.system(size: 40))
                         .foregroundColor(.secondary)
-                    Text("Disconnected from \(tab.node.hostname)")
+                    Text("Disconnected from \(tab.target)")
                         .font(.headline)
                     Text(message)
                         .foregroundColor(.secondary)

@@ -70,7 +70,7 @@ final class MRNGSerializer {
 
         // Connection attributes
         el.addAttribute(attr("Hostname", node.hostname))
-        el.addAttribute(attr("Protocol", node.protocol_.rawValue))
+        el.addAttribute(attr("Protocol", node.protocol_.fileValue))
         el.addAttribute(attr("Port", String(node.port)))
         el.addAttribute(attr("Username", node.username))
         el.addAttribute(attr("Domain", node.domain))
@@ -79,6 +79,15 @@ final class MRNGSerializer {
         // This app's own attribute; only written when it differs from the default.
         if node.rdpRemoteOS != .Windows {
             el.addAttribute(attr("RDPRemoteOS", node.rdpRemoteOS.rawValue))
+        }
+        if node.protocol_ == .Android {
+            el.addAttribute(attr("DariProtocol", node.protocol_.rawValue))
+            el.addAttribute(attr("AndroidDeviceID", node.androidDeviceID))
+            el.addAttribute(attr("AndroidMaxSize", String(node.androidMaxSize)))
+            el.addAttribute(attr("AndroidBitRate", String(node.androidBitRate)))
+            el.addAttribute(attr("AndroidVideoCodec", node.androidVideoCodec.rawValue))
+            el.addAttribute(attr("AndroidAudio", node.androidAudio ? "True" : "False"))
+            el.addAttribute(attr("AndroidScreenOff", node.androidScreenOff ? "True" : "False"))
         }
         el.addAttribute(attr("Favorite", node.favorite ? "True" : "False"))
         el.addAttribute(attr("PuttySession", node.puttySession))
